@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""loki_supa.py 0.1 · 28/11/2026 · Loki opera leyendo Supabase (Nicolás 28/11: «empezá a operar de Supabase»).
+"""loki_supa.py 0.3 · 30/11/2026 (antes 0.1 · 28/11/2026) · Loki opera leyendo Supabase (Nicolás 28/11: «empezá a operar de Supabase»).
 
 Solo lee (cada consulta va con read_only). Proyecto dvmdwmytlqubllchkeii, API de administración: en la nube el token lo pone
 el proxy del entorno; en la PC sale del Administrador de credenciales («Loki/Supabase-horizon»), igual que espejo.py.
+
+0.3 · 30/11/2026: une la 0.2 del repo («aldia») con lo de la PC del 30/11 (anotar, bitacora, buzon, mensaje, medir,
+medicion, cotizaciones-pm). Las escrituras van con SET LOCAL ROLE loki y fila en control.registro.
 
 Uso (python3 -I):
   loki_supa.py aldia               ponerse al día en una consulta: apertura + continuidad + bitácora + pendientes + cargas
@@ -10,13 +13,23 @@ Uso (python3 -I):
   loki_supa.py fuentes             fecha de cada fuente y estado del mapa de la mudanza
   loki_supa.py cliente CUIT|texto  todo lo de una cuenta: oportunidad, cotizaciones, muestras, recompra, puntaje (regla 1: todo cuelga del CUIT)
   loki_supa.py sql "SELECT …"      consulta libre de solo lectura
+  loki_supa.py anotar TIPO "TEMA" "TEXTO" [--cuit C] [--cuenta X] [--fuente F] [--cierra ID]
+                                   escribe en operacion.bitacora como rol loki (0.2, 30/11: la bitácora vive en Supabase;
+                                   Turso horizon-nicom90 dado de baja). Única escritura de este script.
+  loki_supa.py bitacora [--abiertos] [--buscar TEXTO] [-n N]
+  loki_supa.py medir METRICA [--ref NM|cliente] [--valor N] [--unidad U] [--control Cxx] [--detalle T] [--fuente F]
+                                   plan de mejora (operacion.medicion): cot_inicio, cot_entrega, error_auditor, error_nicolas,
+                                   venta_fuera_radar, gasto_sesion, calibracion · loki_supa.py medicion = resumen por fase
+  loki_supa.py cotizaciones-pm [--desde AAAA-MM-DD]   cotizaciones del PM (pm.documento) cruzadas con el CRM + aviso de NM
+  loki_supa.py buzon [--todo]      mensajes para Loki en control.mensaje (buzón en Supabase desde 30/11)
+  loki_supa.py mensaje PARA LETRA "TITULO" TEXTO|archivo.md [--responde ID,ID]   escribe como rol loki
   loki_supa.py --autotest
 """
 import json, re, sys
 import importlib.util, os
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-VERSION = '0.2'
+VERSION = '0.3'
 
 
 def _espejo():
@@ -30,6 +43,137 @@ def leer(sql):
     if not re.match(r'(?is)^\s*(select|with)\b', sql):
         raise SystemExit('loki_supa solo lee: la consulta tiene que empezar con SELECT o WITH')
     return _espejo().supa(sql, solo_lectura=True)
+
+
+TIPOS_BIT = ('decision', 'hecho', 'pendiente', 'error', 'aprendizaje', 'carga', 'cierre')
+
+
+def anotar(tipo, tema, texto, cuit=None, cuenta=None, fuente=None, cierra=None, origen='chat'):
+    """Única escritura de loki_supa: una fila en operacion.bitacora (+ cierre de un pendiente) con SET LOCAL ROLE loki."""
+    import datetime
+    E = _espejo()
+    if tipo not in TIPOS_BIT:
+        raise SystemExit('tipo: ' + ' | '.join(TIPOS_BIT))
+    if not str(tema or '').strip() or not str(texto or '').strip():
+        raise SystemExit('tema y texto son obligatorios')
+    if cuit:
+        d = re.sub(r'\D', '', cuit)
+        if len(d) != 11:
+            raise SystemExit(f'CUIT mal formado: {cuit} (D03)')
+        cuit = f'{d[:2]}-{d[2:10]}-{d[10]}'
+    if cierra:
+        x = leer(f'SELECT estado FROM operacion.bitacora WHERE id={int(cierra)}')
+        if not x or x[0]['estado'] != 'abierto':
+            raise SystemExit(f'#{cierra} no existe o no está abierto')
+    ahora = datetime.datetime.now(datetime.timezone.utc)
+    sello = ahora.strftime('%Y-%m-%dT%H:%M:%SZ')
+    fecha = (ahora - datetime.timedelta(hours=3)).strftime('%Y-%m-%d')
+    v = lambda s: 'NULL' if s in (None, '') else E.lit(str(s))
+    estado = 'abierto' if tipo == 'pendiente' else 'info'
+    sql = ('BEGIN; SET LOCAL ROLE loki; LOCK TABLE operacion.bitacora IN SHARE ROW EXCLUSIVE MODE; '
+           + (f"UPDATE operacion.bitacora SET estado='cerrado' WHERE id={int(cierra)}; " if cierra else '')
+           + 'INSERT INTO operacion.bitacora (id, fecha, chat, tipo, cuit, cuenta, tema, texto, fuente, estado, cierra, creado, origen) '
+           f"SELECT coalesce(max(id),0)+1, '{fecha}', NULL, {v(tipo)}, {v(cuit)}, {v(cuenta)}, {v(tema.strip())}, {v(texto.strip())}, "
+           f"{v(fuente)}, '{estado}', {int(cierra) if cierra else 'NULL'}, '{sello}', {v(origen)} FROM operacion.bitacora; "
+           "INSERT INTO control.registro (cuando, agente, tabla, operacion, fila_id, motor, version, filas, detalle) "
+           f"SELECT now(), 'loki', 'operacion.bitacora', 'insert', max(id)::text, 'loki_supa', '{VERSION}', 1, "
+           "'{\"via\": \"SET LOCAL ROLE loki\"}'::jsonb FROM operacion.bitacora; COMMIT;")
+    E.supa(sql, solo_lectura=False)
+    r = leer(f"SELECT id, tipo, tema FROM operacion.bitacora WHERE creado='{sello}' AND tema={E.lit(tema.strip())} ORDER BY id DESC LIMIT 1")
+    if not r:
+        raise SystemExit('FALLA: no se releyó la anotación')
+    print(f"anotado #{r[0]['id']} · {r[0]['tipo']} · {r[0]['tema']}" + (f' · cierra #{cierra}' if cierra else ''))
+    return r[0]['id']
+
+
+def bitacora(abiertos=False, buscar=None, n=15):
+    w = []
+    if abiertos:
+        w.append("estado='abierto'")
+    if buscar:
+        b = buscar.replace("'", "''")
+        w.append(f"(tema ILIKE '%{b}%' OR texto ILIKE '%{b}%' OR coalesce(cuenta,'') ILIKE '%{b}%')")
+    for r in leer('SELECT id, fecha, tipo, estado, tema, texto FROM operacion.bitacora'
+                  + (' WHERE ' + ' AND '.join(w) if w else '') + f' ORDER BY id DESC LIMIT {int(n)}'):
+        print(f"#{r['id']} {dd(r['fecha'])} {r['tipo']}{' [abierto]' if r['estado'] == 'abierto' else ''} · {r['tema']}: {r['texto']}")
+
+
+def buzon(todo=False):
+    """Mensajes para Loki en control.mensaje (buzón en Supabase desde 30/11, nota bp del PM)."""
+    w = "para ILIKE 'loki%'" + ('' if todo else " AND estado='abierta'")
+    rs = leer(f'SELECT drive_id, fecha, de, letra, estado, titulo, nota FROM control.mensaje WHERE {w} ORDER BY coalesce(creado, cargado) DESC LIMIT 20')
+    print(f'BUZÓN Loki · {len(rs)} ' + ('mensajes' if todo else 'abiertos'))
+    for r in rs:
+        print(f"· {r['letra']} {dd(r['fecha'])} de {r['de']} [{r['estado']}] {r['titulo']}  (id {r['drive_id']})")
+        if r['nota']:
+            print('   ' + r['nota'].replace('\n', '\n   '))
+
+
+def mensaje(para, letra, titulo, texto, responde=None):
+    """Escribe un mensaje en control.mensaje como rol loki; con --responde marca esos ids como respondidos."""
+    import datetime
+    E = _espejo()
+    ahora = datetime.datetime.now(datetime.timezone.utc)
+    fecha = (ahora - datetime.timedelta(hours=3)).strftime('%Y-%m-%d')
+    mid = f'sb-loki-{fecha}-{letra}'
+    sql = ('BEGIN; SET LOCAL ROLE loki; '
+           'INSERT INTO control.mensaje (drive_id, fecha, de, para, letra, titulo, estado, nota, creado, agente) '
+           f"VALUES ({E.lit(mid)}, '{fecha}', 'Loki', {E.lit(para)}, {E.lit(letra)}, {E.lit(titulo)}, 'abierta', {E.lit(texto)}, now(), 'loki'); ")
+    for rid in (responde or '').split(','):
+        if rid.strip():
+            sql += (f"UPDATE control.mensaje SET estado='respondida', nota=coalesce(nota || E'\\n', '') || {E.lit('respondida con ' + mid)} "
+                    f"WHERE drive_id={E.lit(rid.strip())}; ")
+    E.supa(sql + 'COMMIT;', solo_lectura=False)
+    r = leer(f"SELECT drive_id, para, estado FROM control.mensaje WHERE drive_id={E.lit(mid)}")
+    if not r:
+        raise SystemExit('FALLA: no se releyó el mensaje')
+    print(f"mensaje {mid} para {r[0]['para']} [{r[0]['estado']}]")
+
+
+METRICAS = ('cot_inicio', 'cot_entrega', 'error_auditor', 'error_nicolas', 'venta_fuera_radar', 'gasto_sesion', 'calibracion')
+
+
+def medir(metrica, ref=None, valor=None, unidad=None, control=None, detalle=None, fuente=None, fase='F0'):
+    """Plan de mejora: una fila en operacion.medicion como rol loki (fase 0 = línea base 30/11-14/12/2026)."""
+    E = _espejo()
+    if metrica not in METRICAS:
+        raise SystemExit('métrica: ' + ' | '.join(METRICAS))
+    if metrica in ('cot_inicio', 'cot_entrega') and not ref:
+        raise SystemExit('cot_inicio/cot_entrega llevan --ref NM (o cliente si todavía no tiene NM)')
+    v = lambda s: 'NULL' if s in (None, '') else E.lit(str(s))
+    num = 'NULL' if valor in (None, '') else str(float(str(valor).replace(',', '.')))
+    E.supa('BEGIN; SET LOCAL ROLE loki; INSERT INTO operacion.medicion (fase, metrica, valor, unidad, ref, control, detalle, fuente, agente) '
+           f"VALUES ({v(fase)}, {v(metrica)}, {num}, {v(unidad)}, {v(ref)}, {v(control)}, {v(detalle)}, {v(fuente)}, 'loki'); COMMIT;",
+           solo_lectura=False)
+    r = leer("SELECT id, metrica, ref, valor FROM operacion.medicion WHERE agente='loki' ORDER BY id DESC LIMIT 1")[0]
+    print(f"medido #{r['id']} · {r['metrica']}" + (f" · {r['ref']}" if r['ref'] else '') + (f" · {r['valor']}" if r['valor'] is not None else ''))
+
+
+def medicion():
+    rs = leer('SELECT * FROM operacion.medicion_resumen ORDER BY fase, metrica')
+    print('MEDICIÓN · plan de mejora (F0 = línea base 30/11-14/12)')
+    for r in rs:
+        print(f"  {r['fase']} · {r['metrica']}: n={r['n']} · promedio {r['promedio']} · mediana {r['mediana']}")
+    if not rs:
+        print('  sin datos todavía')
+
+
+def cotizaciones_pm(desde=None):
+    """Cotizaciones que arma el PM (pm.documento, cotizacionesPM) cruzadas con el CRM (comercial.cotizacion)."""
+    w = f" AND d.data->>'fecha' >= '{desde}'" if desde and re.match(r'^\d{4}-\d{2}-\d{2}$', desde) else ''
+    rs = leer("SELECT d.id, d.data->>'numero' nm, d.data->>'fecha' fecha, d.data->>'estado' pm, d.data->'cliente'->>'nombre' cliente, "
+              "d.data->'totales'->>'total' total, d.data->>'moneda' moneda, c.estado crm "
+              "FROM pm.documento d LEFT JOIN comercial.cotizacion c ON c.numero = d.data->>'numero' "
+              f"WHERE d.coleccion='cotizacionesPM'{w} ORDER BY d.data->>'fecha' DESC, d.id DESC")
+    nume = leer('SELECT proximo_libre FROM control.numeracion WHERE serie=\'NM\'')
+    usados = [int(m.group(1)) for r in rs for m in [re.match(r'NM(\d+)$', r['nm'] or '')] if m]
+    print(f'COTIZACIONES DEL PM · {len(rs)}' + (f' desde {dd(desde)}' if w else ''))
+    for r in rs:
+        crm = 'FALTA EN CRM' if r['crm'] is None and (r['nm'] or '').startswith('NM') else (
+              f"CRM {r['crm']}" if r['crm'] and (r['pm'] or '').lower() != r['crm'].lower() else ('igual' if r['crm'] else 'sin NM'))
+        print(f"  {r['nm']} {dd(r['fecha'])} {r['cliente']} · {r['moneda'] or ''} {r['total'] or ''} · PM {r['pm']} · {crm}")
+    if nume and usados and max(usados) >= nume[0]['proximo_libre']:
+        print(f"  AVISO numeración: el PM ya usó NM{max(usados)} y control.numeracion dice próximo NM{nume[0]['proximo_libre']}: el próximo libre es NM{max(usados) + 1}")
 
 
 def dd(f):
@@ -60,8 +204,21 @@ def armar_apertura(a):
     return '\n'.join(out)
 
 
+def saludo(hora=None):
+    """Nicolás 28/11: el arranque abre con buenos días / buenas tardes / buenas noches según la hora de Argentina."""
+    if hora is None:
+        from datetime import datetime, timedelta, timezone
+        hora = datetime.now(timezone(timedelta(hours=-3))).hour
+    if 6 <= hora < 13:
+        return 'Buenos días, Nicolás | Mila..Po..Loki'
+    if 13 <= hora < 20:
+        return 'Buenas tardes, Nicolás | Mila..Po..Loki'
+    return 'Buenas noches, Nicolás | Mila..Po..Loki'
+
+
 def apertura():
     r = leer('SELECT apertura FROM apertura.hoy')
+    print(saludo())
     print(armar_apertura(r[0]['apertura']) if r else 'FALLA: apertura.hoy vacía')
 
 
@@ -125,7 +282,9 @@ def autotest():
     t = armar_apertura(a)
     casos = [('cabecera con fecha y NM', 'datos al 28/11 · Próximo NM: NM63' in t), ('vacío no se muestra', 'VENCIDAS' not in t),
              ('vencen 7 días', 'VENCEN EN 7 DÍAS (1)' in t), ('portada vieja avisada', '(no es de hoy)' in t),
-             ('ganadas', 'GANADAS SIN ENTREGAR (1)' in t)]
+             ('ganadas', 'GANADAS SIN ENTREGAR (1)' in t),
+             ('saludo mañana', saludo(9) == 'Buenos días, Nicolás | Mila..Po..Loki'), ('saludo tarde', saludo(15) == 'Buenas tardes, Nicolás | Mila..Po..Loki'),
+             ('saludo noche', saludo(23) == 'Buenas noches, Nicolás | Mila..Po..Loki' and saludo(3) == 'Buenas noches, Nicolás | Mila..Po..Loki')]
     try:
         leer('DELETE FROM x')
         casos.append(('rechaza escritura', False))
@@ -150,6 +309,24 @@ if __name__ == '__main__':
         fuentes()
     elif a[:1] == ['cliente'] and len(a) > 1:
         cliente(' '.join(a[1:]))
+    elif a[:1] == ['anotar'] and len(a) >= 4:
+        op = {k: a[a.index(k) + 1] for k in ('--cuit', '--cuenta', '--fuente', '--cierra') if k in a}
+        anotar(a[1], a[2], a[3], op.get('--cuit'), op.get('--cuenta'), op.get('--fuente'), op.get('--cierra'))
+    elif a[:1] == ['medir'] and len(a) >= 2:
+        op = {k[2:]: a[a.index(k) + 1] for k in ('--ref', '--valor', '--unidad', '--control', '--detalle', '--fuente', '--fase') if k in a}
+        medir(a[1], **op)
+    elif a[:1] == ['cotizaciones-pm']:
+        cotizaciones_pm(a[a.index('--desde') + 1] if '--desde' in a else None)
+    elif a[:1] == ['medicion']:
+        medicion()
+    elif a[:1] == ['buzon']:
+        buzon('--todo' in a)
+    elif a[:1] == ['mensaje'] and len(a) >= 5:
+        mensaje(a[1], a[2], a[3], open(a[4], encoding='utf-8').read() if os.path.isfile(a[4]) else a[4],
+                a[a.index('--responde') + 1] if '--responde' in a else None)
+    elif a[:1] == ['bitacora']:
+        bitacora('--abiertos' in a, a[a.index('--buscar') + 1] if '--buscar' in a else None,
+                 a[a.index('-n') + 1] if '-n' in a else 15)
     elif a[:1] == ['sql'] and len(a) > 1:
         for r in leer(a[1]):
             print(json.dumps(r, ensure_ascii=False, default=str))
