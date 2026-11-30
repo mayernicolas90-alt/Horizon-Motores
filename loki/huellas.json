@@ -189,9 +189,9 @@
    ]
   },
   "loki_supa.py": {
-   "origen": "nuevo 28/11 (Loki opera leyendo Supabase)",
-   "huella": "daf87de7f671",
-   "version": "0.2",
+   "origen": "30/11: une 0.2 del repo (aldia) con lo de la PC (anotar, bitacora, buzon, mensaje, medir, medicion, cotizaciones-pm)",
+   "huella": "ca672d1117cb",
+   "version": "0.3",
    "test": [
     "--autotest"
    ]
@@ -203,6 +203,12 @@
    "test": [
     "--autotest"
    ]
+  },
+  "cargar_evento.py": {
+   "huella": "3c3945df393a",
+   "version": "1.0",
+   "test": [],
+   "origen": "30/11: bases de eventos (CAPPI, Nplay) a clientes.evento_asistente"
   }
  }
 }
