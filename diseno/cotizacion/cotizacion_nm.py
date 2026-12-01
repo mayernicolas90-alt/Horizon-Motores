@@ -2,6 +2,8 @@
 HTML -> PDF y PNG con Chrome (o Edge) sin cabecera, y control del PDF con pdfplumber.
 Uso: python -I -X utf8 cotizacion_nm.py cot.json SALIDA_SIN_EXTENSION   -> SALIDA.pdf, SALIDA.png, SALIDA.html
      python -I -X utf8 cotizacion_nm.py --autotest
+     ... cot.json SALIDA --registrar [--escribir]   arma el PDF y, si el control aprueba, registra en el datacenter
+     ... cot.json --registrar [--escribir]          solo registra (el PDF ya está aprobado). Ver registrar.py
 cot.json: {numero, fecha (dd/mm/aaaa), cliente, cuit, atencion, condIva, condPago,
            items [{articulo, sub, cant, precio, iva}], observaciones [..], tc, tc_fuente}
 Fuentes: Manrope e Inter desde fonts.googleapis.com (necesita internet; si no cargan, el control FALLA).
@@ -171,9 +173,23 @@ def autotest():
     return 1 if mal else 0
 
 
+def _registrar():
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import registrar
+    return registrar
+
+
 if __name__ == '__main__':
-    if len(sys.argv) > 1 and sys.argv[1] == '--autotest':
-        sys.exit(autotest())
-    if len(sys.argv) != 3:
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    flags = {a for a in sys.argv[1:] if a.startswith('--')}
+    if '--autotest' in flags:
+        sys.exit(autotest() or _registrar().autotest())
+    if len(args) not in (1, 2) or (len(args) == 1 and '--registrar' not in flags) or flags - {'--registrar', '--escribir'}:
         print(__doc__); sys.exit(2)
-    sys.exit(armar(json.load(open(sys.argv[1], encoding='utf-8')), sys.argv[2]))
+    C = json.load(open(args[0], encoding='utf-8'))
+    rc = armar(C, args[1]) if len(args) == 2 else 0
+    if rc == 0 and '--registrar' in flags:
+        rc = _registrar().registrar(C, '--escribir' in flags)
+    elif rc and '--registrar' in flags:
+        print('Registro: no se intentó porque el control del PDF dio FALLA')
+    sys.exit(rc)

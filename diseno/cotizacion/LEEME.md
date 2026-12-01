@@ -15,6 +15,16 @@ python -I -X utf8 cotizacion_nm.py --autotest          # 11/11 = PASA
   - Las fuentes Manrope e Inter quedaron embebidas.
 - A Nicolás se le manda siempre también el PNG, porque la vista lateral de la app no abre PDF.
 
+## Registrar en el datacenter (01/12, `registrar.py`)
+```
+python -I -X utf8 cotizacion_nm.py cot.json SALIDA --registrar             # PDF + controles de registro, no graba
+python -I -X utf8 cotizacion_nm.py cot.json --registrar --escribir         # graba (solo con el «hacelo» de Nicolás)
+```
+- Usa el mismo `cot.json` del PDF, así el PDF y `comercial.*` no pueden diferir. Si el control del PDF da FALLA, no registra.
+- Controles: NM libre (CRM, PM y `control.numeracion`), CUIT con dígito verificador, una oportunidad de ese CUIT, totales y TC del día (la fuente tiene que nombrar la fecha; aviso si se aleja más de 3 % de la última).
+- Con `--escribir`: `comercial.cotizacion` (estado enviada, vence a 15 días) + `cotizacion_item` + `control.numeracion` + `control.registro` en una transacción con el rol loki, relectura, medición `cot_entrega` y bitácora.
+- Campos opcionales del json: `razon_social`, `oportunidad_id` (si el CUIT tiene varias o se factura a otro), `marca`, `familia`, `vence_dias`, `notas`.
+
 ## Contenido (regla de Nicolás, 25/11)
 - **Cliente:** el nombre corto (por ejemplo «CEVIC»). En «Atención» va el contacto.
 - **Condición de pago:** la de la operación, por ejemplo «Contado (transferencia)» o «30-60-90 días».
