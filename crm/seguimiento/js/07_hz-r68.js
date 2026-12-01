@@ -1,4 +1,4 @@
-/* Motor de Seguimiento · bloque <script id="hz-r68"> del CRM 5SPm · líneas 8695-8820 de la página versión 1796158236-1e40 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
+/* Motor de Seguimiento · bloque <script id="hz-r68"> del CRM 5SPm · líneas 8696-8821 de la página versión 1796158493-c3a4 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
 
 /* R6.8 · 05/11 (Nicolás: "hace la 1 2 3").
    1) La ficha manda sobre el motor:

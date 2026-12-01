@@ -1,4 +1,4 @@
-/* Motor de Seguimiento · bloque <script id="hz-seguimiento-v2"> del CRM 5SPm · líneas 1482-1642 de la página versión 1796158236-1e40 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
+/* Motor de Seguimiento · bloque <script id="hz-seguimiento-v2"> del CRM 5SPm · líneas 1482-1642 de la página versión 1796158493-c3a4 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
 
 /* Motor de Seguimiento V2: acciones independientes, sin fechas ficticias. */
 let hzSegTab='vencidos';let hzSegGroupClient=false;let hzSegBaseType='todos';

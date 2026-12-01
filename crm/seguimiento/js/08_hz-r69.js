@@ -1,4 +1,4 @@
-/* Motor de Seguimiento · bloque <script id="hz-r69"> del CRM 5SPm · líneas 8855-9264 de la página versión 1796158236-1e40 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
+/* Motor de Seguimiento · bloque <script id="hz-r69"> del CRM 5SPm · líneas 8856-9265 de la página versión 1796158493-c3a4 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
 
 /* R6.9 · 05/11 (Nicolás: "hace la 10"). Operación de cada venta: Pedido → Factura → Pago → Despacho.
    Fuentes (se suben en el box Operaciones de Pedidos; cada uno se reconoce por sus columnas):

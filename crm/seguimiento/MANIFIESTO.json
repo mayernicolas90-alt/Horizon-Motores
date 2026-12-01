@@ -4,8 +4,8 @@
  "que_hace": "Arma la pestaña Seguimiento: vencidos y atrasados, hoy y próximos, postventa y base para trabajar; rueda de la base con cupo diario y ciclo sin respuesta 3-5-10-15 días.",
  "origen": {
   "artifact": "claude.ai/artifact/5SPm4UZTgiF5JXx7GKTybq",
-  "version_pagina": "1796158236-1e40",
-  "sha256_pagina": "8db996a9d5f75b2586ad728d0728a14fa2a3831c3a02cd2d4ee31333648f171b"
+  "version_pagina": "1796158493-c3a4",
+  "sha256_pagina": "6b111ccc21b597aab7e6c8de2fdf5daf213ca0c3835bdc08bcf938d6c5a302d4"
  },
  "extraido_por": "extraer 1.0 · 2026-12-01",
  "bloques": [
@@ -34,8 +34,8 @@
     6874,
     7001
    ],
-   "sha256": "e2ad7439fbeb0d0c47db57a28231a0d57efa89706d8e0232d32e2e7e5b700fde",
-   "caracteres": 14277,
+   "sha256": "d1ac8a22b4254968eb709cb7e8035fa17d21be123c17b45a0d843d6c5a3ee09c",
+   "caracteres": 14286,
    "funciones": [
     "hzrAbierta",
     "hzrArmar",
@@ -75,10 +75,10 @@
    "bloque": "hz-r65-tabs",
    "lineas_pagina": [
     8022,
-    8125
+    8126
    ],
-   "sha256": "88135d57db8c6eb60ab99062614171c092a0749854d57f246f0ef255607c05b1",
-   "caracteres": 9774,
+   "sha256": "369bd1517d4984fd36c39531f591ed851205b5dfb53e4ae119bfe0a9df754338",
+   "caracteres": 9955,
    "funciones": [
     "build",
     "draw",
@@ -96,8 +96,8 @@
    "archivo": "js/05_hz-r65-rc.js",
    "bloque": "hz-r65-rc",
    "lineas_pagina": [
-    8137,
-    8272
+    8138,
+    8273
    ],
    "sha256": "c598a7c427b0133dc21b6715a604d5529fbbd11d81a3b6153d886556870e3941",
    "caracteres": 9060,
@@ -115,8 +115,8 @@
    "archivo": "js/06_hz-r67.js",
    "bloque": "hz-r67",
    "lineas_pagina": [
-    8384,
-    8690
+    8385,
+    8691
    ],
    "sha256": "a7317d788c59e44b90d3e777614be3a2af8bd574e592595278b3438230ae5161",
    "caracteres": 30263,
@@ -145,8 +145,8 @@
    "archivo": "js/07_hz-r68.js",
    "bloque": "hz-r68",
    "lineas_pagina": [
-    8695,
-    8820
+    8696,
+    8821
    ],
    "sha256": "839c034a9eec47618327dec3434772352d6c612897846bd63799478ae66353f8",
    "caracteres": 7276,
@@ -164,8 +164,8 @@
    "archivo": "js/08_hz-r69.js",
    "bloque": "hz-r69",
    "lineas_pagina": [
-    8855,
-    9264
+    8856,
+    9265
    ],
    "sha256": "a13d914797c14b7e4ce859170f1b507a1e107ac8e4704b58735d739c5c5474df",
    "caracteres": 39651,
@@ -210,8 +210,8 @@
    "archivo": "js/09_hz-r71-limpieza.js",
    "bloque": "hz-r71-limpieza",
    "lineas_pagina": [
-    9730,
-    9917
+    9731,
+    9918
    ],
    "sha256": "f8542193c598d7004755ae5cfa452c974211d921f4ed03141c7e601fe39f440a",
    "caracteres": 16803,
@@ -231,8 +231,8 @@
    "archivo": "js/10_hz-r73-buscador.js",
    "bloque": "hz-r73-buscador",
    "lineas_pagina": [
-    10022,
-    10106
+    10023,
+    10107
    ],
    "sha256": "e4eee6e7a5f9154c396c785433e14c0d27960d19f5a3cd1d2d8975f0a8662b93",
    "caracteres": 7706,
@@ -245,5 +245,5 @@
    ]
   }
  ],
- "sha256_motor": "752f7c07bc32dff9635cc70a3cfecc642167b6dd1f010a1eaf9b5b1517d6f864"
+ "sha256_motor": "f9b1f39edef1c09c0a75186d3c41269e31e156ee119420f05a09d951533cab79"
 }

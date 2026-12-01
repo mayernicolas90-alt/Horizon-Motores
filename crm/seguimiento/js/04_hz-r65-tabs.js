@@ -1,10 +1,11 @@
-/* Motor de Seguimiento · bloque <script id="hz-r65-tabs"> del CRM 5SPm · líneas 8022-8125 de la página versión 1796158236-1e40 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
+/* Motor de Seguimiento · bloque <script id="hz-r65-tabs"> del CRM 5SPm · líneas 8022-8126 de la página versión 1796158493-c3a4 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
 
 /* R6.5 · Seguimiento en 4 pestañas por prioridad (03/11, Nicolás: "armalo").
    1 Para hoy: lo vencido y lo de hoy + las 3 mejores oportunidades (Base Horizon) · una fila por cliente con su acción más importante.
    2 Próximos: compromisos de mañana en adelante.
    3 Postventa: operaciones en curso, controles y recompras con evidencia (primero lo que tiene un paso vencido).
-   4 Base para trabajar: oportunidades 4.ª a 8.ª + 5 prospectos de la rueda (Base del día, cupo 5).
+   4 Base para trabajar: oportunidades 4.ª a 8.ª.
+   01/12 (Nicolás: «move la ficha Base del día donde está para hoy»): los prospectos de la rueda (Base del día, cupo HZR_CUPO) pasan a Para hoy.
    Orden dentro de cada pestaña: cierre de cotización › recompra › reemplazo / cruzada › resto; la fecha solo desempata.
    Sin las fichas de métricas de arriba (repetían los números de las pestañas). */
 (function(){
@@ -13,7 +14,7 @@
  H.hzR65SinTab=true;
  let TAB='hoy';
  const TABS=[['hoy','Para hoy'],['prox','Próximos'],['postventa','Postventa'],['base','Base para trabajar']];
- const OPP_HOY=3,OPP_BASE=5,PROS_BASE=5;
+ const OPP_HOY=3,OPP_BASE=5,PROS_BASE=typeof HZR_CUPO!=='undefined'?HZR_CUPO:10;
  /* Prioridad de una fila: 0 cierre (cotización, vencimiento, financiación, homologación) · 1 recompra/postventa · 2 reemplazo/cruzada · 3 resto */
  function tier(a){
   if(['cotizacion','vencimiento','financiacion','muestra'].includes(a.type))return 0;
@@ -64,7 +65,7 @@
  function draw(main){
   const root=main.querySelector('.hz-seg');if(!root)return;
   const B=build();
-  const n={hoy:B.hoy.length+B.opHoy.length,prox:B.prox.length,postventa:B.pv.length,base:B.opBase.length+B.pros.length};
+  const n={hoy:B.hoy.length+B.opHoy.length+B.pros.length,prox:B.prox.length,postventa:B.pv.length,base:B.opBase.length};
   root.querySelectorAll('.hz-seg-metrics,.hz-priority-guide,.hz-seg-list,.hz-seg-empty,.hz-queue-filterbar,.hz-bpt-alert,.hz-r65-foot,.hz-r65-sinficha').forEach(x=>x.remove());
   const nav=root.querySelector('.hz-seg-tabs');
   if(nav)nav.innerHTML=TABS.map(([k,l])=>`<button type="button" data-hz-tab4="${k}" aria-pressed="${TAB===k}"${TAB===k?' class="hz-priority-tab"':''}>${l}<b>${n[k]}</b></button>`).join('');
@@ -72,16 +73,16 @@
   const T=TABS.find(x=>x[0]===TAB)[1];
   let html='',sub='';
   if(TAB==='hoy'){
-   sub=`${B.hoy.length} clientes con algo vencido o para hoy · ${B.opHoy.length} oportunidades para empujar`;
-   html=B.hoy.map(rowHTML).join('')+(B.opHoy.length?`<h3 class="hz-r65-sec">Oportunidades del día <small>las ${B.opHoy.length} mejores de la base Horizon · cuando contactás una, entra la siguiente</small></h3>`+B.opHoy.map((x,i)=>oppHTML(x,i+1)).join(''):'');
+   sub=`${B.hoy.length} clientes con algo vencido o para hoy · ${B.opHoy.length} oportunidades para empujar · ${B.pros.length} de la Base del día`;
+   html=B.hoy.map(rowHTML).join('')+(B.opHoy.length?`<h3 class="hz-r65-sec">Oportunidades del día <small>las ${B.opHoy.length} mejores de la base Horizon · cuando contactás una, entra la siguiente</small></h3>`+B.opHoy.map((x,i)=>oppHTML(x,i+1)).join(''):'')+
+    `<h3 class="hz-r65-sec">Base del día <small>${B.pros.length} pendientes de hoy · marcá el resultado desde el botón Base del día</small></h3>`+(B.pros.map(prosHTML).join('')||'<p class="hz-seg-empty">No quedan fichas de la Base del día pendientes hoy.</p>');
   }else if(TAB==='prox'){
    sub=`${B.prox.length} clientes con compromisos de mañana en adelante`;html=B.prox.map(rowHTML).join('');
   }else if(TAB==='postventa'){
    sub=`${B.pv.length} acciones · primero lo que tiene un paso vencido`;html=B.pv.map(a=>rowHTML([a])).join('');
   }else{
-   sub=`${B.opBase.length} oportunidades + ${B.pros.length} prospectos de la Base del día`;
-   html=`<h3 class="hz-r65-sec">Oportunidades de clientes Horizon <small>de la 4.ª a la 8.ª (las 3 primeras están en Para hoy)</small></h3>`+B.opBase.map((x,i)=>oppHTML(x,i+OPP_HOY+1)).join('')+
-    `<h3 class="hz-r65-sec">Prospectos · Base del día <small>${B.pros.length} pendientes de hoy · marcá el resultado desde el botón Base del día</small></h3>`+(B.pros.map(prosHTML).join('')||'<p class="hz-seg-empty">No quedan prospectos pendientes hoy.</p>');
+   sub=`${B.opBase.length} oportunidades de clientes Horizon · la Base del día está en Para hoy`;
+   html=`<h3 class="hz-r65-sec">Oportunidades de clientes Horizon <small>de la 4.ª a la 8.ª (las 3 primeras están en Para hoy)</small></h3>`+B.opBase.map((x,i)=>oppHTML(x,i+OPP_HOY+1)).join('');
   }
   if(ttl)ttl.innerHTML=`<h3>${T}</h3><span>${esc2(sub)}</span>`;
   if(opt)opt.innerHTML=`<span>Orden: cierre de cotización › recompra › reemplazo / cruzada › resto · la fecha solo desempata</span>`;

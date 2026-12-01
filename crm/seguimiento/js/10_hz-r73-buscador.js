@@ -1,4 +1,4 @@
-/* Motor de Seguimiento · bloque <script id="hz-r73-buscador"> del CRM 5SPm · líneas 10022-10106 de la página versión 1796158236-1e40 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
+/* Motor de Seguimiento · bloque <script id="hz-r73-buscador"> del CRM 5SPm · líneas 10023-10107 de la página versión 1796158493-c3a4 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
 
 /* R7.3 · 19/11 (Nicolás, «Armalo»; ajuste del mismo día). Buscador de fichas en Seguimiento:
    - Seguimiento: la barra de búsqueda va abajo del título y, con texto, muestra «Fichas que coinciden» con TODAS las fichas
