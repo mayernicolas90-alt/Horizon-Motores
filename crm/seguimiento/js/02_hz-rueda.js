@@ -1,4 +1,4 @@
-/* Motor de Seguimiento · bloque <script id="hz-rueda"> del CRM 5SPm · líneas 6874-7001 de la página versión 1795540523-c7e8 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
+/* Motor de Seguimiento · bloque <script id="hz-rueda"> del CRM 5SPm · líneas 6874-7001 de la página versión 1796157871-9daf · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
 
 /* 30/10 · Rueda de la base (box en Seguimiento): 15 fichas por día para que toda la base se mueva y se actualice de a poco.
    Ciclo sin respuesta: 3 → 5 → 10 → 15 días (después cada 15). Respondió: vuelve a 3. No corresponde: sale de la rueda.

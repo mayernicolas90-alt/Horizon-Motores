@@ -1,4 +1,4 @@
-/* Motor de Seguimiento · bloque <script id="hz-seguimiento-v2"> del CRM 5SPm · líneas 1482-1642 de la página versión 1795540523-c7e8 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
+/* Motor de Seguimiento · bloque <script id="hz-seguimiento-v2"> del CRM 5SPm · líneas 1482-1642 de la página versión 1796157871-9daf · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
 
 /* Motor de Seguimiento V2: acciones independientes, sin fechas ficticias. */
 let hzSegTab='vencidos';let hzSegGroupClient=false;let hzSegBaseType='todos';
@@ -78,7 +78,7 @@ function hzSegBuild(){
        quoteRows.push([o,'espera:'+String(q.id||q.numero||n++),'cotizacion',(ex&&ex<=now?'Retomar y renovar ':'Revisar ')+numW+' · '+HZ_VTO_LBL[eW]+(q.hz_resultado?.nota?' · '+q.hz_resultado.nota:''),rv,24,{cotizacionId:q.id}]);
        continue;}}
      if(!HZ_SENT.has(String(q.estado||'').toLowerCase())||(typeof hzWon==='function'&&hzWon(q)))continue;
-     const qid=String(q.id||q.numero||n++),num=q.numero||qid,fRaw=hzSegDate(q.hz_resultado?.fechaSeguimiento),follow=fRaw&&!(String(q.hz_resultado?.actualizado||'').slice(0,10)>fRaw)?fRaw:'',expiry=hzSegDate(q.vence);
+     const qid=String(q.id||q.numero||n++),num=q.numero||qid,fRaw=hzSegDate(q.hz_resultado?.fechaSeguimiento),follow0=fRaw&&!(String(q.hz_resultado?.actualizado||'').slice(0,10)>fRaw)?fRaw:'',rvDC=hzSegDate(q.revisionFecha),follow=rvDC&&(!follow0||rvDC>follow0)?rvDC:follow0,expiry=hzSegDate(q.vence);/* seg 1.1 (01/12, Nicolás: «el datacenter es el que manda»): la revisión del datacenter (revisionFecha) manda si es más nueva que la fecha de seguimiento propia. */
      const venceTxt=expiry?(expiry<now?'venció el '+ddmm(expiry).slice(0,5):'vence el '+ddmm(expiry).slice(0,5)):'';
      /* V190.5: vencida sin clasificar → alerta para clasificar; clasificada → retomar y renovar en su fecha de revisión. */
      if(expiry&&expiry<=now){const cls=hzVtoClass(q),rv=hzQRev(q)||expiry,pend=rv<=now;

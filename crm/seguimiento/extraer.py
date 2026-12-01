@@ -15,6 +15,7 @@ Uso (python -I):
 import hashlib, json, os, re, sys
 
 VERSION = 'extraer 1.0 · 2026-12-01'
+MOTOR = 'seguimiento 1.1'  # 1.1 (01/12): la revisión del datacenter manda sobre la fecha de seguimiento propia
 AQUI = os.path.dirname(os.path.abspath(__file__))
 JS = os.path.join(AQUI, 'js')
 MANI = os.path.join(AQUI, 'MANIFIESTO.json')
@@ -64,7 +65,7 @@ def extraer(pagina, version_crm=None):
         filas.append({'archivo': 'js/' + nombre(b), 'bloque': b['id'], 'lineas_pagina': b['lineas'],
                       'sha256': sha(b['code']), 'caracteres': len(b['code']),
                       'funciones': sorted(set(re.findall(r'function\s+([A-Za-z_$][\w$]*)\s*\(', b['code'])))})
-    mani = {'motor': 'Motor de Seguimiento (Horizon CRM 5SPm)', 'version': 'seguimiento 1.0',
+    mani = {'motor': 'Motor de Seguimiento (Horizon CRM 5SPm)', 'version': MOTOR,
             'que_hace': 'Arma la pestaña Seguimiento: vencidos y atrasados, hoy y próximos, postventa y base para trabajar; '
                         'rueda de la base con cupo diario y ciclo sin respuesta 3-5-10-15 días.',
             'origen': {'artifact': 'claude.ai/artifact/5SPm4UZTgiF5JXx7GKTybq', 'version_pagina': version_crm,
@@ -74,7 +75,7 @@ def extraer(pagina, version_crm=None):
     json.dump(mani, open(MANI, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     for f in filas:
         print(f"  {f['archivo']:40} líneas {f['lineas_pagina'][0]}-{f['lineas_pagina'][1]} · {f['caracteres']} car · sha {f['sha256'][:12]}")
-    print(f"seguimiento 1.0: {len(filas)} bloques · huella del motor {mani['sha256_motor'][:12]}")
+    print(f"{MOTOR}: {len(filas)} bloques · huella del motor {mani['sha256_motor'][:12]}")
     return 0
 
 

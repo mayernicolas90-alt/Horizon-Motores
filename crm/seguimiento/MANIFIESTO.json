@@ -1,11 +1,11 @@
 {
  "motor": "Motor de Seguimiento (Horizon CRM 5SPm)",
- "version": "seguimiento 1.0",
+ "version": "seguimiento 1.1",
  "que_hace": "Arma la pestaña Seguimiento: vencidos y atrasados, hoy y próximos, postventa y base para trabajar; rueda de la base con cupo diario y ciclo sin respuesta 3-5-10-15 días.",
  "origen": {
   "artifact": "claude.ai/artifact/5SPm4UZTgiF5JXx7GKTybq",
-  "version_pagina": "1795540523-c7e8",
-  "sha256_pagina": "64a3bd24a448d0a3ee3a6d3e4858ef0cc00572b1e7036154b1fe249a7710a358"
+  "version_pagina": "1796157871-9daf",
+  "sha256_pagina": "f9822519639e0a405702699f77a5b832b7d8cfee2d1eb58198f40a2c2160dc8a"
  },
  "extraido_por": "extraer 1.0 · 2026-12-01",
  "bloques": [
@@ -16,8 +16,8 @@
     1482,
     1642
    ],
-   "sha256": "5a8fc3c627d4efc5b9189269c87af5fccbde40d7d87d746a4396e53b7ddb04a7",
-   "caracteres": 19093,
+   "sha256": "bf352fff014244a6b9931f06034992436c9720c4017cb4e47d40b2bb2d89466d",
+   "caracteres": 19342,
    "funciones": [
     "hzAccountDevelopment",
     "hzPvActive",
@@ -245,5 +245,5 @@
    ]
   }
  ],
- "sha256_motor": "0fa5dc3646464b84ad62843a7e38682e07591a00cd50592a2f2976d7c8df165b"
+ "sha256_motor": "3f3dd9f98fe07084f2bccfb29fe6315ea8bd56aec8a0669e077b3429c690fd0c"
 }

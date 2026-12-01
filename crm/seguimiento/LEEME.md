@@ -35,3 +35,10 @@ Copia versionada del Motor de Seguimiento del Horizon CRM (artifact 5SPm). Hasta
 ## Ojo
 - `03_hz-r65.js` trae datos embebidos de cuentas (80 CUIT). Son de la página, no de este repo.
 - Pendiente: que el motor deje sus fichas del día en el datacenter (`motores.seguimiento`) y anotarlo en `conocimiento.motor` con su huella. Las dos cosas van con el «hacelo» de Nicolás.
+
+## Foto diaria al datacenter (seg-foto 1.0, 01/12/2026)
+- `seg_foto.html` es el bloque `<script id="hz-seg-foto">` que se sumó a la página del CRM (versión 202). Al abrir el CRM, y después solo si algo cambió, guarda en `seguimientoFoto/<fecha>` lo que propone `hzSegBuild`: grupo, puesto, ficha, tipo, acción, fecha, puntaje y atraso, más la rueda del día. No cambia lo que se ve ni toca las fichas. Prueba: 7/7, con datos inventados.
+- `loki/seguimiento_a_supa.py cargar ARCHIVO.json --escribir` carga esa foto en `motores.seguimiento` (dueño loki). Autotest 8/8.
+
+## seguimiento 1.1 (01/12/2026, página versión 203)
+- Para las cotizaciones enviadas, la revisión del datacenter (`revisionFecha`) manda cuando es más nueva que la fecha de seguimiento propia (`hz_resultado.fechaSeguimiento`). Antes, una revisión cargada en el datacenter no movía el seguimiento: NM29 seguía vencida desde el 10/11 aunque tenía revisión el 07/12. Nicolás 01/12: «el datacenter es el que manda». Prueba: 5/5. Mueve 15 cotizaciones vivas a su fecha de revisión.
