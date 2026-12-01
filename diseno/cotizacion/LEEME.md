@@ -16,6 +16,14 @@ python -I -X utf8 cotizacion_nm.py --autotest          # 11/11 = PASA
 - A Nicolás se le manda siempre también el PNG, porque la vista lateral de la app no abre PDF.
 
 ## Registrar en el datacenter (01/12, `registrar.py`)
+**Lo normal (0.2):** el PM arma la cotización y queda en `pm.documento`. Loki solo la registra:
+```
+python -I -X utf8 registrar.py --desde-pm NM64              # controles, no graba
+python -I -X utf8 registrar.py --desde-pm NM64 --escribir   # graba (solo con el «hacelo» de Nicolás)
+```
+Toma cliente, CUIT, ítems, TC con su fecha, condiciones y total del documento del PM; el id queda `<id del PM>-nmXX`.
+
+Si la cotización la arma Loki con este motor:
 ```
 python -I -X utf8 cotizacion_nm.py cot.json SALIDA --registrar             # PDF + controles de registro, no graba
 python -I -X utf8 cotizacion_nm.py cot.json --registrar --escribir         # graba (solo con el «hacelo» de Nicolás)

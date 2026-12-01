@@ -22,6 +22,9 @@ Uso (python3 -I):
                                    venta_fuera_radar, gasto_sesion, calibracion · loki_supa.py medicion = resumen por fase
   loki_supa.py cotizaciones-pm [--desde AAAA-MM-DD]   cotizaciones del PM (pm.documento) cruzadas con el CRM + aviso de NM
   loki_supa.py buzon [--todo]      mensajes para Loki en control.mensaje (buzón en Supabase desde 30/11)
+  loki_supa.py buzon --nuevos [--hook]   solo los abiertos que esta PC no mostró (0.4, 01/12: lo corre el hook
+                                   UserPromptSubmit en cada mensaje de Nicolás; con --hook nunca falla)
+  loki_supa.py buzon --arranque    0.5: lo corre el hook SessionStart: repo al día, abiertos y pedido de lanzar el escucha
   loki_supa.py mensaje PARA LETRA "TITULO" TEXTO|archivo.md [--responde ID,ID]   escribe como rol loki
   loki_supa.py --autotest
 """
@@ -29,7 +32,7 @@ import json, re, sys
 import importlib.util, os
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-VERSION = '0.3'
+VERSION = '0.5'
 
 
 def _espejo():
@@ -107,6 +110,84 @@ def buzon(todo=False):
         print(f"· {r['letra']} {dd(r['fecha'])} de {r['de']} [{r['estado']}] {r['titulo']}  (id {r['drive_id']})")
         if r['nota']:
             print('   ' + r['nota'].replace('\n', '\n   '))
+
+
+VISTO = os.path.join(AQUI, 'buzon_visto.json')
+OTRA_CUENTA = ('c:\\horizondb', 'c:\\horizon\\motores-horizon')
+
+
+def buzon_nuevos(hook=False):
+    """0.4 (01/12, Nicolás: hook en cada mensaje): muestra solo los mensajes abiertos para Loki que esta PC no mostró
+    todavía (ids vistos en buzon_visto.json). Con --hook lee el JSON del hook por stdin, no corre en carpetas de la otra
+    cuenta y nunca falla: si Supabase no responde, calla."""
+    import json, sys
+    try:
+        if hook:
+            try:
+                cwd = (json.load(sys.stdin).get('cwd') or '').lower()
+            except Exception:
+                cwd = ''
+            if cwd.startswith(OTRA_CUENTA):
+                return
+        visto = set(json.load(open(VISTO, encoding='utf-8'))) if os.path.exists(VISTO) else set()
+        rs = leer("SELECT drive_id, fecha, de, letra, titulo, nota FROM control.mensaje WHERE para ILIKE 'loki%' "
+                  "AND estado='abierta' ORDER BY coalesce(creado, cargado) LIMIT 20")
+        nuevos = [r for r in rs if r['drive_id'] not in visto]
+        if not nuevos:
+            return
+        print(f'BUZÓN · {len(nuevos)} mensaje(s) nuevo(s) para Loki (avisale a Nicolás en esta respuesta):')
+        for r in nuevos:
+            print(f"· {r['letra']} {dd(r['fecha'])} de {r['de']} · {r['titulo']}  (id {r['drive_id']})")
+            if r['nota']:
+                print('   ' + r['nota'][:1500].replace('\n', '\n   ') + (' […]' if len(r['nota']) > 1500 else ''))
+        visto |= {r['drive_id'] for r in nuevos}
+        json.dump(sorted(visto), open(VISTO, 'w', encoding='utf-8'))
+    except Exception as e:
+        if not hook:
+            raise
+        print(f'(buzón: no pude leer Supabase: {str(e)[:120]})')
+
+
+REPO = r'C:\Horizon\Horizon-Motores'
+
+
+def arranque_hook():
+    """0.5 (01/12, Nicolás «La 2»: arranque solo con hook SessionStart). Lee el JSON del hook por stdin; no corre en
+    carpetas de la otra cuenta; nunca falla. Pone al día el repo (pull --ff-only si la rama tiene upstream; si no, fetch),
+    muestra los mensajes abiertos para Loki en una línea cada uno y pide lanzar el escucha en vivo (el escucha tiene que
+    lanzarlo el chat en segundo plano: así su aviso lo despierta)."""
+    import json, subprocess, sys
+    try:
+        cwd = (json.load(sys.stdin).get('cwd') or '').lower()
+    except Exception:
+        cwd = ''
+    if cwd.startswith(OTRA_CUENTA):
+        return
+    lineas = ['ARRANQUE LOKI (hook SessionStart)']
+    try:
+        g = lambda *a: subprocess.run(['git', '-C', REPO, *a], capture_output=True, text=True, timeout=20)
+        rama = g('rev-parse', '--abbrev-ref', 'HEAD').stdout.strip()
+        if g('rev-parse', '--abbrev-ref', '@{u}').returncode == 0:
+            r = g('pull', '--ff-only', '--quiet')
+            lineas.append(f'repo: {rama} · ' + ('al día' if r.returncode == 0 else 'pull FALLA: ' + (r.stderr.strip()[:150] or '?')))
+        else:
+            r = g('fetch', '--quiet', 'origin')
+            lineas.append(f'repo: {rama} (sin upstream, solo fetch ' + ('OK' if r.returncode == 0 else 'FALLA') + ')')
+        sucios = g('status', '--porcelain').stdout.strip().splitlines()
+        if sucios:
+            lineas.append(f'repo: {len(sucios)} archivo(s) sin commit')
+    except Exception as e:
+        lineas.append(f'repo: no pude actualizar ({str(e)[:100]})')
+    try:
+        rs = leer("SELECT letra, de, titulo FROM control.mensaje WHERE para ILIKE 'loki%' AND estado='abierta' "
+                  "ORDER BY coalesce(creado, cargado) DESC LIMIT 10")
+        lineas.append(f'buzón: {len(rs)} abierto(s)' + ('' if rs else ''))
+        lineas += [f"  · {r['letra']} de {r['de']} · {(r['titulo'] or '')[:110]}" for r in rs]
+    except Exception as e:
+        lineas.append(f'buzón: no pude leer Supabase ({str(e)[:100]})')
+    lineas.append('ACCIÓN: lanzá en segundo plano `node %USERPROFILE%\\.loki\\escuchar_buzon.mjs --para loki` '
+                  '(run_in_background) y relanzalo después de cada aviso.')
+    print('\n'.join(lineas))
 
 
 def mensaje(para, letra, titulo, texto, responde=None):
@@ -320,7 +401,12 @@ if __name__ == '__main__':
     elif a[:1] == ['medicion']:
         medicion()
     elif a[:1] == ['buzon']:
-        buzon('--todo' in a)
+        if '--arranque' in a:
+            arranque_hook()
+        elif '--nuevos' in a:
+            buzon_nuevos('--hook' in a)
+        else:
+            buzon('--todo' in a)
     elif a[:1] == ['mensaje'] and len(a) >= 5:
         mensaje(a[1], a[2], a[3], open(a[4], encoding='utf-8').read() if os.path.isfile(a[4]) else a[4],
                 a[a.index('--responde') + 1] if '--responde' in a else None)

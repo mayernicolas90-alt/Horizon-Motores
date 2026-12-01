@@ -1,4 +1,6 @@
-"""registrar.py 0.1 · 01/12/2026 · registra en el datacenter la cotización que armó cotizacion_nm.py (Nicolás 01/12: «Sí, armalo»).
+"""registrar.py 0.2 · 01/12/2026 · registra en el datacenter la cotización que armó el PM (pm.documento) o cotizacion_nm.py.
+0.2 (Nicolás 01/12 «Sí, adaptalo»): el PM cotiza, Loki registra. Uso: registrar.py --desde-pm NMxx [--escribir].
+0.1 (Nicolás 01/12: «Sí, armalo»): cotizacion_nm.py cot.json --registrar [--escribir].
 
 Usa el mismo cot.json del PDF, así el PDF y comercial.* salen del mismo dato y no pueden diferir.
 Controles (sin --escribir no toca nada):
@@ -16,7 +18,7 @@ Campos opcionales del cot.json para el registro: razon_social, oportunidad_id, m
 """
 import datetime, importlib.util, json, os, pathlib, re, unicodedata
 
-VERSION = 'registrar 0.1 · 2026-12-01'
+VERSION = 'registrar 0.2 · 2026-12-01'
 _RAIZ = pathlib.Path(__file__).resolve().parents[2]
 _LUGARES = (_RAIZ / 'loki', pathlib.Path(os.environ.get('USERPROFILE', '~')) / '.loki')
 
@@ -63,17 +65,54 @@ def iso(f):
 
 def item_fila(i):
     partes = [p.strip() for p in (i.get('sub') or '').split('·')]
-    m = re.match(r'(?i)c[oó]d\.?\s*(\S+)', partes[0]) if partes else None
-    codigo = m.group(1) if m else None
+    m = re.match(r'(?i)(?:c[oó]d\.?\s*)?(\d[\w-]*)$', partes[0]) if partes else None
+    codigo = (i.get('codigo') or None) or (m.group(1) if m else None)
     resto = partes[1:] if m else partes
     marca = resto[0] if resto and resto[0] else None
     desc = ' · '.join(resto[1:]) or None
     return codigo, marca, desc
 
 
+def desde_pm(nm, E):
+    """0.2 (01/12, Nicolás «Sí, adaptalo»): arma el dict de registro desde la cotización que armó el PM en
+    pm.documento (cotizacionesPM). El PM cotiza; Loki solo registra en comercial.*."""
+    rs = E.supa("SELECT id, data FROM pm.documento WHERE coleccion='cotizacionesPM' "
+                f"AND data->>'numero' = {E.lit(nm.upper())}", solo_lectura=True)
+    if len(rs) != 1:
+        raise SystemExit(f'FALLA: {len(rs)} cotizaciones del PM con número {nm}')
+    pid, d = rs[0]['id'], rs[0]['data']
+    if isinstance(d, str):
+        d = json.loads(d)
+    if (d.get('moneda') or 'USD') != 'USD':
+        raise SystemExit(f"FALLA: la {nm} del PM está en {d.get('moneda')}, no en USD")
+    cli = d.get('cliente') or {}
+    f = d.get('fecha') or ''
+    tf = d.get('tc_fecha') or f
+    C = {'numero': d.get('numero'), 'fecha': f'{f[8:10]}/{f[5:7]}/{f[:4]}' if len(f) >= 10 else f,
+         'cliente': cli.get('nombre'), 'razon_social': cli.get('nombre'), 'cuit': cli.get('cuit'),
+         'atencion': cli.get('contacto'), 'condIva': d.get('condIva'), 'condPago': d.get('condPago'),
+         'items': [{'articulo': i['articulo'], 'sub': i.get('sub') or '', 'codigo': i.get('codigo') or None,
+                    'cant': i['cant'], 'precio': i['precio'], 'iva': i['iva']} for i in d.get('items') or []],
+         'tc': d.get('tc'), 'tc_fuente': f"{d.get('tc_fuente') or '?'}, {tf[8:10]}/{tf[5:7]}",
+         'total': (d.get('totales') or {}).get('total'),
+         'notas': f"Armada por el PM (pm.documento {pid}, estado PM {d.get('estado')}).",
+         '_cid': f"{pid}-{nm.lower()}", '_estado_pm': d.get('estado')}
+    if d.get('vence'):
+        try:
+            C['vence_dias'] = (datetime.date.fromisoformat(d['vence']) - datetime.date.fromisoformat(f)).days
+        except ValueError:
+            pass
+    return C
+
+
 def revisar(C, E):
     """Devuelve (fallas, avisos, contexto) sin escribir."""
     F, A, X = [], [], {}
+    if C.get('_estado_pm') in ('borrador', None) and '_cid' in C:
+        A.append(f"en el PM figura «{C.get('_estado_pm')}»: ¿ya se la mandaste al cliente?")
+    if not C.get('items'):
+        F.append('sin ítems')
+        return F, A, X
     nm = (C.get('numero') or '').strip().upper()
     m = re.fullmatch(r'NM(\d+)', nm)
     if not m:
@@ -87,7 +126,7 @@ def revisar(C, E):
         F.append(f"{nm} ya está en el CRM: " + ', '.join(f"{u['numero']} ({u['cliente']})" for u in usado))
     pm = E.supa("SELECT data->'cliente'->>'nombre' c FROM pm.documento WHERE coleccion='cotizacionesPM' "
                 f"AND data->>'numero' = {E.lit(nm)}", solo_lectura=True)
-    if pm:
+    if pm and '_cid' not in C:          # desde el PM: que el PM tenga ese NM es lo esperado
         F.append(f"{nm} ya lo usó el PM ({pm[0]['c']})")
     num = E.supa("SELECT proximo_libre FROM control.numeracion WHERE serie='NM'", solo_lectura=True)
     X['proximo'] = num[0]['proximo_libre'] if num else None
@@ -141,9 +180,10 @@ def escribir(C, E, X):
     hoy = datetime.date.today()
     dias = int(C.get('vence_dias') or 15)
     vence = (datetime.date.fromisoformat(X['fecha']) + datetime.timedelta(days=dias)).isoformat()
-    cid = f"{X['fecha']}-{slug(C.get('cliente') or X['cliente'])}-{X['nm'].lower()}"
+    cid = C.get('_cid') or f"{X['fecha']}-{slug(C.get('cliente') or X['cliente'])}-{X['nm'].lower()}"
     marca0 = C.get('marca') or item_fila(C['items'][0])[1]
-    nota = (C.get('notas') or '') + (f"\nRegistrada {hoy:%d/%m} con cotizacion_nm.py --registrar ({VERSION}); "
+    via = 'registrar.py --desde-pm' if C.get('_cid') else 'cotizacion_nm.py --registrar'
+    nota = (C.get('notas') or '') + (f"\nRegistrada {hoy:%d/%m} con {via} ({VERSION}); "
                                      f"PDF a nombre de «{C.get('cliente')}», atención {C.get('atencion') or '—'}. "
                                      f"TC {C['tc']} ({C.get('tc_fuente')}).")
     v = lambda s: 'NULL' if s in (None, '') else E.lit(str(s))
@@ -179,7 +219,7 @@ def escribir(C, E, X):
     except SystemExit as e:
         print(f'AVISO medición: {e}')
     L.anotar('hecho', f"{X['nm']} {X['cliente']} registrada",
-             f"USD {X['total']} · {len(filas)} ítems · TC {C['tc']} · vence {vence} · cotizacion_nm.py --registrar",
+             f"USD {X['total']} · {len(filas)} ítems · TC {C['tc']} · vence {vence} · {via}",
              cuit=X['cuit'], cuenta=X['cliente'], fuente='cotizacion_nm')
     return cid
 
@@ -211,6 +251,7 @@ def autotest():
              (totales([{'precio': 25, 'cant': 40, 'iva': 10.5}]), (1000.0, 105.0, 1105.0)),
              (item_fila({'sub': 'Cód. 1114 · FiberHome · WiFi 5 doble banda · 4 GE'}), ('1114', 'FiberHome', 'WiFi 5 doble banda · 4 GE')),
              (item_fila({'sub': 'Huawei · 16 puertos'}), (None, 'Huawei', '16 puertos')),
+             (item_fila({'sub': '1348 · FiberHome', 'codigo': '1348'}), ('1348', 'FiberHome', None)),
              (slug('Pixeles IT S.R.L.'), 'pixeles-it-s-r-l'), (iso('1/12/2026'), '2026-12-01')]
     mal = [f'{g!r} != {e!r}' for g, e in casos if g != e]
     print(f'{VERSION} · autotest {len(casos) - len(mal)}/{len(casos)}' + ('' if not mal else ' · ' + ' · '.join(mal)))
@@ -219,4 +260,9 @@ def autotest():
 
 if __name__ == '__main__':
     import sys
-    raise SystemExit(autotest() if sys.argv[1:] == ['--autotest'] else 2)
+    a = sys.argv[1:]
+    if a == ['--autotest']:
+        raise SystemExit(autotest())
+    if len(a) >= 2 and a[0] == '--desde-pm' and set(a[2:]) <= {'--escribir'}:
+        raise SystemExit(registrar(desde_pm(a[1], _mod('espejo')), '--escribir' in a))
+    print('uso: registrar.py --desde-pm NMxx [--escribir] · registrar.py --autotest'); raise SystemExit(2)
