@@ -35,7 +35,7 @@ import json, re, sys
 import importlib.util, os
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-VERSION = '0.6'
+VERSION = '0.6.1'
 
 
 def _espejo():
@@ -199,19 +199,26 @@ def mensaje(para, letra, titulo, texto, responde=None):
     E = _espejo()
     ahora = datetime.datetime.now(datetime.timezone.utc)
     fecha = (ahora - datetime.timedelta(hours=3)).strftime('%Y-%m-%d')
-    mid = f'sb-loki-{fecha}-{letra}'
-    sql = ('BEGIN; SET LOCAL ROLE loki; '
+    # 0.6.1 (01/12): letra vacía = la pone el trigger mensaje_letra del PM (siguiente libre, y la agrega al drive_id);
+    # por eso el id definitivo se relee de la base y recién con ese se marcan las respondidas.
+    letra = (letra or '').strip()
+    mid = f'sb-loki-{fecha}' + (f'-{letra}' if letra else '')
+    sello = ahora.strftime('%Y-%m-%dT%H:%M:%S.%fZ')
+    E.supa('BEGIN; SET LOCAL ROLE loki; '
            'INSERT INTO control.mensaje (drive_id, fecha, de, para, letra, titulo, estado, nota, creado, agente) '
-           f"VALUES ({E.lit(mid)}, '{fecha}', 'Loki', {E.lit(para)}, {E.lit(letra)}, {E.lit(titulo)}, 'abierta', {E.lit(texto)}, now(), 'loki'); ")
-    for rid in (responde or '').split(','):
-        if rid.strip():
-            sql += (f"UPDATE control.mensaje SET estado='respondida', nota=coalesce(nota || E'\\n', '') || {E.lit('respondida con ' + mid)} "
-                    f"WHERE drive_id={E.lit(rid.strip())}; ")
-    E.supa(sql + 'COMMIT;', solo_lectura=False)
-    r = leer(f"SELECT drive_id, para, estado FROM control.mensaje WHERE drive_id={E.lit(mid)}")
+           f"VALUES ({E.lit(mid)}, '{fecha}', 'Loki', {E.lit(para)}, {E.lit(letra)}, {E.lit(titulo)}, 'abierta', {E.lit(texto)}, "
+           f"'{sello}'::timestamptz, 'loki'); COMMIT;", solo_lectura=False)
+    r = leer(f"SELECT drive_id, letra, para, estado FROM control.mensaje WHERE agente='loki' AND creado='{sello}'::timestamptz "
+             f"AND titulo LIKE {E.lit('%' + titulo[:40] + '%')} ORDER BY creado DESC LIMIT 1")
     if not r:
         raise SystemExit('FALLA: no se releyó el mensaje')
-    print(f"mensaje {mid} para {r[0]['para']} [{r[0]['estado']}]")
+    mid = r[0]['drive_id']
+    ids = [x.strip() for x in (responde or '').split(',') if x.strip()]
+    if ids:
+        E.supa('BEGIN; SET LOCAL ROLE loki; ' + ''.join(
+            f"UPDATE control.mensaje SET estado='respondida', nota=coalesce(nota || E'\\n', '') || {E.lit('respondida con ' + mid)} "
+            f"WHERE drive_id={E.lit(rid)}; " for rid in ids) + 'COMMIT;', solo_lectura=False)
+    print(f"mensaje {mid} (letra {r[0]['letra']}) para {r[0]['para']} [{r[0]['estado']}]")
 
 
 METRICAS = ('cot_inicio', 'cot_entrega', 'error_auditor', 'error_nicolas', 'venta_fuera_radar', 'gasto_sesion', 'calibracion')
