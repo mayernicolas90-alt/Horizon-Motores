@@ -4,8 +4,8 @@
  "que_hace": "Arma la pestaña Seguimiento: vencidos y atrasados, hoy y próximos, postventa y base para trabajar; rueda de la base con cupo diario y ciclo sin respuesta 3-5-10-15 días.",
  "origen": {
   "artifact": "claude.ai/artifact/5SPm4UZTgiF5JXx7GKTybq",
-  "version_pagina": "1796158493-c3a4",
-  "sha256_pagina": "6b111ccc21b597aab7e6c8de2fdf5daf213ca0c3835bdc08bcf938d6c5a302d4"
+  "version_pagina": "1796158801-eb42",
+  "sha256_pagina": "1bc625e6f53da649dc3784e9f39af75e4b1324b2272fe8886ed6a9e3b12fa8a1"
  },
  "extraido_por": "extraer 1.0 · 2026-12-01",
  "bloques": [
@@ -77,8 +77,8 @@
     8022,
     8126
    ],
-   "sha256": "369bd1517d4984fd36c39531f591ed851205b5dfb53e4ae119bfe0a9df754338",
-   "caracteres": 9955,
+   "sha256": "f931f81b156c9c1ac4704e8593cd651e8844a75ecfc9500d56db7fc9bd9fb7de",
+   "caracteres": 10031,
    "funciones": [
     "build",
     "draw",
@@ -245,5 +245,5 @@
    ]
   }
  ],
- "sha256_motor": "f9b1f39edef1c09c0a75186d3c41269e31e156ee119420f05a09d951533cab79"
+ "sha256_motor": "a2df53007b21ea83fb4f6334196502e04cb1799809ffb42bebd828f539496739"
 }

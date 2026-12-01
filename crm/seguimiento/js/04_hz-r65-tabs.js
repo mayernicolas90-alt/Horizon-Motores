@@ -1,4 +1,4 @@
-/* Motor de Seguimiento · bloque <script id="hz-r65-tabs"> del CRM 5SPm · líneas 8022-8126 de la página versión 1796158493-c3a4 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
+/* Motor de Seguimiento · bloque <script id="hz-r65-tabs"> del CRM 5SPm · líneas 8022-8126 de la página versión 1796158801-eb42 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
 
 /* R6.5 · Seguimiento en 4 pestañas por prioridad (03/11, Nicolás: "armalo").
    1 Para hoy: lo vencido y lo de hoy + las 3 mejores oportunidades (Base Horizon) · una fila por cliente con su acción más importante.
@@ -13,7 +13,7 @@
  const H=window;
  H.hzR65SinTab=true;
  let TAB='hoy';
- const TABS=[['hoy','Para hoy'],['prox','Próximos'],['postventa','Postventa'],['base','Base para trabajar']];
+ const TABS=[['hoy','Para hoy'],['postventa','Postventa'],['prox','Próximos'],['base','Base para trabajar']];/* 01/12 Nicolás: orden por importancia, la más importante a la izquierda */
  const OPP_HOY=3,OPP_BASE=5,PROS_BASE=typeof HZR_CUPO!=='undefined'?HZR_CUPO:10;
  /* Prioridad de una fila: 0 cierre (cotización, vencimiento, financiación, homologación) · 1 recompra/postventa · 2 reemplazo/cruzada · 3 resto */
  function tier(a){
