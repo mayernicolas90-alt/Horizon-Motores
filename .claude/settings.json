@@ -3,7 +3,8 @@
     "allow": [
       "Bash(python3 -I *loki_sql.py*)",
       "Bash(python3 -I *bitacora2.py*)",
-      "Bash(python3 -I -X utf8 controles/correr.py*)"
+      "Bash(python3 -I -X utf8 controles/correr.py*)",
+      "Bash(git push origin loki/*)"
     ]
   },
   "hooks": {
