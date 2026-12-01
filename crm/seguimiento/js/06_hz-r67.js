@@ -1,4 +1,4 @@
-/* Motor de Seguimiento · bloque <script id="hz-r67"> del CRM 5SPm · líneas 8384-8690 de la página versión 1796157871-9daf · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
+/* Motor de Seguimiento · bloque <script id="hz-r67"> del CRM 5SPm · líneas 8384-8690 de la página versión 1796158236-1e40 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
 
 /* R6.7 · 04/11 (Nicolás: "hacelo").
    Ventas (facturación por renglón, Ventas_2025.xlsx / Ventas_AAAA-MM-DD.xlsx) en el box Pedidos de Seguimiento.

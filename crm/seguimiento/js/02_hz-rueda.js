@@ -1,11 +1,11 @@
-/* Motor de Seguimiento · bloque <script id="hz-rueda"> del CRM 5SPm · líneas 6874-7001 de la página versión 1796157871-9daf · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
+/* Motor de Seguimiento · bloque <script id="hz-rueda"> del CRM 5SPm · líneas 6874-7001 de la página versión 1796158236-1e40 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
 
 /* 30/10 · Rueda de la base (box en Seguimiento): 15 fichas por día para que toda la base se mueva y se actualice de a poco.
    Ciclo sin respuesta: 3 → 5 → 10 → 15 días (después cada 15). Respondió: vuelve a 3. No corresponde: sale de la rueda.
    Campos propios en la ficha: ruedaFecha (cuándo vuelve), ruedaIntentos (sin respuesta seguidos), ruedaFuera ("si").
    El cupo del día se guarda en config/rueda {fecha, ids, hechos} para que sea el mismo en todos los dispositivos.
    No toca proximaFecha ni proximaAccion: la agenda comercial sigue igual. "Sin respuesta" no cuenta como contacto. */
-const HZR_CUPO=5,HZR_DIAS=[3,5,10,15];
+const HZR_CUPO=10,HZR_DIAS=[3,5,10,15];/* 01/12 Nicolás: «10 por día» (base inactiva, prioridad) */
 const HZR_RES={respondio:'Respondió',sin_respuesta:'Sin respuesta',no_corresponde:'No corresponde'};
 function hzrAbierta(o){
  if(['cotizado','negociacion'].includes(o.etapa))return true;

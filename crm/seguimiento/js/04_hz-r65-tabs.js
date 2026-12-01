@@ -1,4 +1,4 @@
-/* Motor de Seguimiento · bloque <script id="hz-r65-tabs"> del CRM 5SPm · líneas 8022-8125 de la página versión 1796157871-9daf · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
+/* Motor de Seguimiento · bloque <script id="hz-r65-tabs"> del CRM 5SPm · líneas 8022-8125 de la página versión 1796158236-1e40 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
 
 /* R6.5 · Seguimiento en 4 pestañas por prioridad (03/11, Nicolás: "armalo").
    1 Para hoy: lo vencido y lo de hoy + las 3 mejores oportunidades (Base Horizon) · una fila por cliente con su acción más importante.
