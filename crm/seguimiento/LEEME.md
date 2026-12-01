@@ -1,0 +1,37 @@
+# Motor de Seguimiento · seguimiento 1.0
+
+Copia versionada del Motor de Seguimiento del Horizon CRM (artifact 5SPm). Hasta el 01/12/2026 vivía solo dentro de la página, sin repositorio. Lo pidió Nicolás el 01/12: «pasá el motor de seguimiento al repo».
+
+**El que corre sigue siendo el de la página.** Los `js/` son el mismo código, sacado tal cual, para tenerlo con versión, huella y revisión. Si se cambia el Seguimiento en la página, hay que volver a extraer y subir la versión.
+
+## Qué hace
+- Arma la pestaña Seguimiento con cuatro grupos:
+  - vencidos y atrasados;
+  - hoy y próximos;
+  - postventa (pago, despacho, entrega y control a los 7–10 días);
+  - base para trabajar.
+- Cada fila tiene un puntaje que suma fecha, tipo de gestión, desarrollo de la cuenta y riesgo.
+- **Rueda de la base** (`02_hz-rueda.js`):
+  - toma un cupo de fichas por día;
+  - si la ficha no responde, la vuelve a poner en la rueda a los 3, 5, 10 y 15 días, y después cada 15;
+  - si responde, vuelve a 3 días;
+  - si no corresponde, sale de la rueda;
+  - no toca `proximaFecha` ni `proximaAccion`.
+- Los bloques `r65` a `r73` son capas que se agregaron después:
+  - oportunidades del motor;
+  - recompra hecha o en espera;
+  - postventa;
+  - limpieza;
+  - buscador.
+
+## Archivos
+- `js/NN_<bloque>.js`: un archivo por bloque `<script>` de la página, en el orden en que se cargan.
+- `MANIFIESTO.json`: para cada bloque, sus líneas en la página y su sha256. También trae la huella del motor (sha de todos los bloques juntos).
+- `extraer.py`:
+  - `extraer PAGINA.html --version-crm VER` vuelve a sacar los bloques;
+  - `verificar PAGINA.html` da PASA si la página y el repo tienen el mismo código;
+  - `--autotest` corre las pruebas del propio script.
+
+## Ojo
+- `03_hz-r65.js` trae datos embebidos de cuentas (80 CUIT). Son de la página, no de este repo.
+- Pendiente: que el motor deje sus fichas del día en el datacenter (`motores.seguimiento`) y anotarlo en `conocimiento.motor` con su huella. Las dos cosas van con el «hacelo» de Nicolás.
