@@ -26,13 +26,16 @@ Uso (python3 -I):
                                    UserPromptSubmit en cada mensaje de Nicolás; con --hook nunca falla)
   loki_supa.py buzon --arranque    0.5: lo corre el hook SessionStart: repo al día, abiertos y pedido de lanzar el escucha
   loki_supa.py mensaje PARA LETRA "TITULO" TEXTO|archivo.md [--responde ID,ID]   escribe como rol loki
+  loki_supa.py columnas esquema.tabla|esquema …   0.6: columnas reales (y tipo corto) antes de escribir un SELECT
+  loki_supa.py gasto --hook        0.6: lo corre el hook Stop: gasto de la sesión → operacion.medicion (gasto_sesion)
+  loki_supa.py gasto TRANSCRIPT    0.6: el mismo cálculo, solo mostrarlo
   loki_supa.py --autotest
 """
 import json, re, sys
 import importlib.util, os
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-VERSION = '0.5'
+VERSION = '0.6'
 
 
 def _espejo():
@@ -230,6 +233,88 @@ def medir(metrica, ref=None, valor=None, unidad=None, control=None, detalle=None
     print(f"medido #{r['id']} · {r['metrica']}" + (f" · {r['ref']}" if r['ref'] else '') + (f" · {r['valor']}" if r['valor'] is not None else ''))
 
 
+ESTADO_GASTO = os.path.join(AQUI, 'gasto_sesiones.json')
+
+
+def gasto_transcript(ruta):
+    """Del transcript de Claude Code: llamadas a herramientas, turnos, contexto máximo y tokens procesados (sin repetir mensajes)."""
+    vistos, llamadas, turnos, ctx_max, proc, modelo = set(), 0, 0, 0, 0, ''
+    with open(ruta, encoding='utf-8', errors='replace') as f:
+        for linea in f:
+            try:
+                j = json.loads(linea)
+            except ValueError:
+                continue
+            if j.get('type') == 'user' and isinstance((j.get('message') or {}).get('content'), str):
+                turnos += 1
+            m = j.get('message') or {}
+            if j.get('type') != 'assistant' or not isinstance(m, dict):
+                continue
+            for b in m.get('content') or []:
+                if isinstance(b, dict) and b.get('type') == 'tool_use' and b.get('id') not in vistos:
+                    vistos.add(b.get('id'))
+                    llamadas += 1
+            mid = m.get('id')
+            if mid and ('u', mid) not in vistos and m.get('usage'):
+                vistos.add(('u', mid))
+                u = m['usage']
+                ctx = sum(int(u.get(k) or 0) for k in ('input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens'))
+                ctx_max, proc = max(ctx_max, ctx), proc + ctx + int(u.get('output_tokens') or 0)
+                modelo = m.get('model') or modelo
+    return {'llamadas': llamadas, 'turnos': turnos, 'ctx_max': ctx_max, 'procesado': proc, 'modelo': modelo}
+
+
+def gasto_hook():
+    """0.6 (01/12, Nicolás «dale 1»): lo corre el hook Stop al final de cada respuesta. Guarda el gasto de la sesión en
+    operacion.medicion (gasto_sesion, ref = sesión): una fila por sesión que se actualiza. Escribe solo si sumó ≥10 llamadas
+    o pasaron 30 min desde la última vez. Nunca falla (es un hook) y no corre en las carpetas de la otra cuenta."""
+    import time
+    try:
+        d = json.loads(sys.stdin.read() or '{}')
+        cwd = (d.get('cwd') or os.getcwd()).lower()
+        if cwd.startswith(OTRA_CUENTA) or not d.get('transcript_path') or not d.get('session_id'):
+            return
+        g = gasto_transcript(d['transcript_path'])
+        ref = 'sesion-' + d['session_id'][:8]
+        try:
+            est = json.load(open(ESTADO_GASTO, encoding='utf-8'))
+        except (OSError, ValueError):
+            est = {}
+        ant = est.get(ref) or {}
+        if g['llamadas'] - ant.get('llamadas', -99) < 10 and time.time() - ant.get('t', 0) < 1800:
+            return
+        E = _espejo()
+        det = (f"{g['llamadas']} llamadas · {g['turnos']} mensajes de Nicolás · contexto máx {g['ctx_max'] // 1000} mil · "
+               f"procesado {g['procesado'] / 1e6:.1f} M tokens · {g['modelo']} · {os.path.basename(cwd)}")
+        E.supa('BEGIN; SET LOCAL ROLE loki; '
+               f"WITH u AS (UPDATE operacion.medicion SET valor={g['llamadas']}, detalle={E.lit(det)}, cuando=now() "
+               f"WHERE metrica='gasto_sesion' AND ref={E.lit(ref)} RETURNING 1) "
+               "INSERT INTO operacion.medicion (fase, metrica, valor, unidad, ref, detalle, fuente, agente) "
+               f"SELECT 'F0', 'gasto_sesion', {g['llamadas']}, 'llamadas', {E.lit(ref)}, {E.lit(det)}, 'hook Stop', 'loki' "
+               "WHERE NOT EXISTS (SELECT 1 FROM u); COMMIT;", solo_lectura=False)
+        est[ref] = {'llamadas': g['llamadas'], 't': time.time()}
+        json.dump(est, open(ESTADO_GASTO, 'w', encoding='utf-8'))
+    except Exception:
+        pass
+
+
+def columnas(objetos):
+    """0.6 (01/12, Nicolás «dale 2»): columnas reales antes de escribir un SELECT (nada de adivinar nombres).
+    Acepta esquema.tabla (una tabla) o esquema (todas sus tablas y vistas, una línea cada una)."""
+    for o in objetos:
+        esq, _, tab = o.partition('.')
+        w = f"table_schema={_espejo().lit(esq)}" + (f" AND table_name={_espejo().lit(tab)}" if tab else '')
+        rs = leer('SELECT table_schema||\'.\'||table_name t, string_agg(column_name||\' \'||'
+                  "CASE data_type WHEN 'text' THEN 'txt' WHEN 'numeric' THEN 'num' WHEN 'integer' THEN 'int' WHEN 'bigint' THEN 'int' "
+                  "WHEN 'jsonb' THEN 'json' WHEN 'date' THEN 'fecha' WHEN 'boolean' THEN 'bool' "
+                  "WHEN 'timestamp with time zone' THEN 'ts' ELSE data_type END, ', ' ORDER BY ordinal_position) c "
+                  f'FROM information_schema.columns WHERE {w} GROUP BY 1 ORDER BY 1')
+        if not rs:
+            print(f'{o}: no existe (o el rol de lectura no la ve)')
+        for r in rs:
+            print(f"{r['t']}: {r['c']}")
+
+
 def medicion():
     rs = leer('SELECT * FROM operacion.medicion_resumen ORDER BY fase, metrica')
     print('MEDICIÓN · plan de mejora (F0 = línea base 30/11-14/12)')
@@ -400,6 +485,12 @@ if __name__ == '__main__':
         cotizaciones_pm(a[a.index('--desde') + 1] if '--desde' in a else None)
     elif a[:1] == ['medicion']:
         medicion()
+    elif a[:1] == ['gasto'] and '--hook' in a:
+        gasto_hook()
+    elif a[:1] == ['gasto'] and len(a) > 1:
+        print(json.dumps(gasto_transcript(a[1]), ensure_ascii=False))
+    elif a[:1] == ['columnas'] and len(a) > 1:
+        columnas(a[1:])
     elif a[:1] == ['buzon']:
         if '--arranque' in a:
             arranque_hook()
