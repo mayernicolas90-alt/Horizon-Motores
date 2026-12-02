@@ -182,7 +182,7 @@
   },
   "espejo.py": {
    "origen": "02/12: no escribe nunca desde Turso (pisó el datacenter el 02/12); token por SUPABASE_ACCESS_TOKEN en GitHub; origen como parámetro",
-   "huella": "09ef52b4e66c",
+   "huella": "352376ac5e1d",
    "version": "0.3.1",
    "test": [
     "--autotest"
