@@ -1,5 +1,5 @@
 {
- "sellado": "2026-11-22",
+ "sellado": "2026-12-02",
  "regla": "Los scripts se mudan, no se reescriben: cada archivo tiene la misma huella (sha256, 12 caracteres) que en la tabla scripts de la base de Loki. Un cambio va de a uno, con comparación antes/después y el «hacelo» de Nicolás, y actualiza su huella en el mismo commit.",
  "scripts": {
   "loki_sql.py": {
@@ -27,9 +27,9 @@
    ]
   },
   "recompra.py": {
-   "origen": "24/11: motor del datacenter sobre compras limpias (antes v3.1 sobre R10 crudo; comparación en el commit)",
-   "huella": "577ecc5071ea",
-   "version": "4.1",
+   "origen": "02/12: 4.3 desde el datacenter (biblioteca.ventas, exclusiones por CUIT de una fuente, P2 y P3 del PM)",
+   "huella": "50fee3e57b49",
+   "version": "4.3",
    "test": [
     "--autotest"
    ]
@@ -189,17 +189,17 @@
    ]
   },
   "loki_supa.py": {
-   "origen": "30/11: une 0.2 del repo (aldia) con lo de la PC (anotar, bitacora, buzon, mensaje, medir, medicion, cotizaciones-pm)",
-   "huella": "ca672d1117cb",
-   "version": "0.3",
+   "origen": "01/12: buzón en vivo, columnas, gasto; resellado 02/12",
+   "huella": "c888a3e47903",
+   "version": "0.6.1",
    "test": [
     "--autotest"
    ]
   },
   "desde_supabase.py": {
-   "origen": "nuevo 28/11 (Regla 0: puntaje y portada desde el datacenter)",
-   "huella": "37bcd2cfdf6f",
-   "version": "0.1",
+   "origen": "30/11: 0.2 lee del datacenter (puntaje y portada); resellado 02/12",
+   "huella": "d6c69d8eaaea",
+   "version": "0.2",
    "test": [
     "--autotest"
    ]
