@@ -143,7 +143,7 @@ def correr(hoy, escribir=False, base=None):
         ig, a, b = E.comparar(filas, actual, comunes)
         estado = 'IGUAL A SUPABASE' if not a and not b else f'CAMBIA ({a} nuevas/cambiadas, {b} salen)'
         if escribir and (a or b):
-            h, sql = E.sql_publicar(dest, filas, E.columnas_supa(dest), m[:-3], f'{m[:-3]} desde Supabase · {VERSION}', hoy)
+            h, sql = E.sql_publicar(dest, filas, E.columnas_supa(dest), m[:-3], f'{m[:-3]} desde Supabase · {VERSION}', hoy, origen='Supabase (desde_supabase)')
             E.supa(sql, solo_lectura=False)
             despues = E.supa(f'SELECT {", ".join(chr(34) + x + chr(34) for x in comunes)} FROM {dest}')
             _, a2, b2 = E.comparar(filas, despues, comunes)

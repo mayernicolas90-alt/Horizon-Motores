@@ -1,0 +1,19 @@
+name: auditor diario
+# M5 (Nicolás 02/12 «Sí, en nuestro repo»): lunes a viernes 19:45 Argentina (22:45 UTC), media hora después del respaldo
+# del PM (19:13). Lee el datacenter y anota el resultado en control.auditoria; con FALLA el workflow queda en rojo y GitHub avisa.
+on:
+  schedule:
+    - cron: "45 22 * * 1-5"
+  workflow_dispatch:
+jobs:
+  auditar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: auditor diario (A1-A6)
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: python3 -I -X utf8 loki/auditor_diario.py --escribir
