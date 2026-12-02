@@ -11,7 +11,7 @@ Uso (python -I):
 """
 import importlib.util, json, os, sys
 
-VERSION = 'diccionario_motores 0.1 · 2026-12-02'
+VERSION = 'diccionario_motores 0.2 · 2026-12-02'
 
 COMUNES = {
     'dueno': 'Quién escribe la fila (RLS escribir_dueno). Texto: loki.',
@@ -25,6 +25,30 @@ COMUNES = {
 }
 
 TABLAS = {
+    'base_segmento': ('Base inactiva por segmento (A2 del plan dw, loki/base_inactiva.py): una foto por día.', {
+        'fecha': 'Día de la foto (date).',
+        'etapa': 'Etapa de la ficha en comercial.oportunidad.',
+        'segmento': 'S1 ex-cliente (compró según biblioteca.ventas) · S2 contactada hace 30-90 días con teléfono o mail · S3 resto · S4 pausa/perdido.',
+        'orden': 'Orden de llamado dentro del segmento (1 = primero).',
+        'orden_fuente': 'De dónde sale el orden: «stockfish 2.0» (motores.stockfish_valor.orden) o «antigüedad del contacto».',
+        'ultimo_contacto': 'Último contacto de la ficha (AAAA-MM-DD, comercial.oportunidad).',
+        'con_contacto': 'true = la ficha tiene teléfono o mail.',
+        'tecnologia': 'Tecnología/marca de OLT probable (FiberHome, Huawei, ZTE…), nula si no hay dato.',
+        'tecnologia_fuente': 'Fuente de la tecnología: ficha (olt_fh/marca_olt/tecnologia), ventas (última OLT con fecha) o «sin dato».',
+        'version': 'Versión del motor que armó la foto.',
+        'cargado': 'Cuándo se cargó en Supabase (timestamptz).',
+    }),
+    'partida': ('Cada toque de la rueda de la base (B2 del plan dw, loki/base_inactiva.py).', {
+        'fecha': 'Día del toque (date).',
+        'segmento': 'Segmento de la ficha en motores.base_segmento al momento del toque.',
+        'toque': 'Número de toque del ciclo sin respuesta (3-5-10-15 días), si se conoce.',
+        'resultado': 'pendiente · respondio · sin_respuesta · no_corresponde.',
+        'jugada': 'Jugada ofrecida (pm.documento fishtest/jugadasBase).',
+        'fuente': 'De dónde salió el toque (foto del Seguimiento del día).',
+        'nota': 'Comentario del toque.',
+        'version': 'Versión del motor que lo cargó.',
+        'cargado': 'Cuándo se cargó en Supabase (timestamptz).',
+    }),
     'portada': ('Portada del Sales Engine: las fichas del día en orden, para el arranque y la página del CRM. Motor portada (Loki, desde_supabase).', {
         'puesto': 'Orden en la portada (1 = la primera a trabajar).',
         'tipo': 'Tipo de jugada: consultiva, recompra, posventa…',
