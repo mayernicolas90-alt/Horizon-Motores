@@ -121,7 +121,7 @@ def sql_publicar(tabla, filas, cols_destino, motor, version, hoy, pk=None, orige
     if 'mudado' in cols_destino:
         extra['mudado'] = hoy
     if 'foto' in cols_destino:
-        extra['foto'] = f'motor {motor} {hoy} (espejo), fuente Turso hasta el corte'
+        extra['foto'] = f'motor {motor} {hoy} · fuente {origen}'
     datos = []
     for f in filas:
         g = {k: v for k, v in f.items() if k in cols_destino}
