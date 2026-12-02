@@ -3,7 +3,7 @@
 
 Corre solo en GitHub Actions del repo Horizon-Motores (.github/workflows/auditor_diario.yml), lunes a viernes 19:45 de
 Argentina, media hora después del respaldo del PM (19:13, repo Motores-Horizon: Loki no lo toca, lo lee en control.mudanza).
-Solo lee el datacenter; escribe una fila en control.auditoria (rol loki) con el resultado y la evidencia. Si algo da FALLA,
+Solo lee el datacenter; escribe A1 en control.auditoria (auditado pm) y A1-A6 en control.registro (motor auditor_diario). Si algo da FALLA,
 el workflow queda en rojo y GitHub avisa por mail.
 
 Controles:
@@ -17,7 +17,7 @@ Uso (python -I): auditor_diario.py [--escribir] · auditor_diario.py --autotest
 """
 import contextlib, datetime as D, importlib.util, io, json, os, sys
 
-VERSION = 'auditor_diario 0.1 · 2026-12-02'
+VERSION = 'auditor_diario 0.1.1 · 2026-12-02'
 AQUI = os.path.dirname(os.path.abspath(__file__))
 ART = D.timezone(D.timedelta(hours=-3))
 
@@ -102,10 +102,16 @@ def correr(escribir=False):
         ev = json.dumps({'version': VERSION, 'controles': [{'id': c, 'nivel': n, 'detalle': d} for c, n, d in cs],
                          'disparo': os.environ.get('GITHUB_RUN_ID') and f"GitHub Actions run {os.environ['GITHUB_RUN_ID']}" or 'manual'},
                         ensure_ascii=False)
+        # 0.1.1 (02/12): control.auditoria exige auditor ≠ auditado (auditoría cruzada): ahí va solo A1, el respaldo del PM.
+        # El resultado completo (A1-A6, casi todo de Loki) queda en control.registro como corrida del motor auditor_diario.
+        n1, d1 = next((n, d) for c, n, d in cs if c.startswith('A1'))
+        ev1 = json.dumps({'version': VERSION, 'control': 'A1 respaldo', 'detalle': d1}, ensure_ascii=False)
         E.supa("BEGIN; SET LOCAL ROLE loki; INSERT INTO control.auditoria (cuando, fecha, auditor, auditado, modulo, resultado, muestras, evidencia) "
-               f"VALUES (now(), '{hoy}', 'loki', 'datacenter', 'auditor diario (A1-A5)', '{res}', {len(cs)}, {E.lit(ev)}::json); COMMIT;",
-               solo_lectura=False)
-        print('anotado en control.auditoria')
+               f"VALUES (now(), '{hoy}', 'loki', 'pm', 'respaldo diario (control.mudanza)', '{n1}', 1, {E.lit(ev1)}::json); "
+               "INSERT INTO control.registro (cuando, agente, tabla, operacion, fila_id, motor, version, filas, detalle) "
+               f"VALUES (now(), 'loki', 'control.auditoria', 'carga', '{hoy}', 'auditor_diario', '0.1.1', {len(cs)}, "
+               f"{E.lit(json.dumps(dict(json.loads(ev), resultado=res), ensure_ascii=False))}::jsonb); COMMIT;", solo_lectura=False)
+        print('anotado: A1 en control.auditoria (auditado pm) · A1-A6 en control.registro (motor auditor_diario)')
     return 1 if res == 'FALLA' else 0
 
 
