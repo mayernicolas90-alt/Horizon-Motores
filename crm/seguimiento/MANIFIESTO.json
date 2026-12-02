@@ -1,0 +1,249 @@
+{
+ "motor": "Motor de Seguimiento (Horizon CRM 5SPm)",
+ "version": "seguimiento 1.1",
+ "que_hace": "Arma la pestaña Seguimiento: vencidos y atrasados, hoy y próximos, postventa y base para trabajar; rueda de la base con cupo diario y ciclo sin respuesta 3-5-10-15 días.",
+ "origen": {
+  "artifact": "claude.ai/artifact/5SPm4UZTgiF5JXx7GKTybq",
+  "version_pagina": "1796158801-eb42",
+  "sha256_pagina": "1bc625e6f53da649dc3784e9f39af75e4b1324b2272fe8886ed6a9e3b12fa8a1"
+ },
+ "extraido_por": "extraer 1.0 · 2026-12-01",
+ "bloques": [
+  {
+   "archivo": "js/01_hz-seguimiento-v2.js",
+   "bloque": "hz-seguimiento-v2",
+   "lineas_pagina": [
+    1482,
+    1642
+   ],
+   "sha256": "bf352fff014244a6b9931f06034992436c9720c4017cb4e47d40b2bb2d89466d",
+   "caracteres": 19342,
+   "funciones": [
+    "hzAccountDevelopment",
+    "hzPvActive",
+    "hzSegBuild",
+    "hzVtoClass",
+    "hzVtoReview",
+    "renderSeguimientoV2"
+   ]
+  },
+  {
+   "archivo": "js/02_hz-rueda.js",
+   "bloque": "hz-rueda",
+   "lineas_pagina": [
+    6874,
+    7001
+   ],
+   "sha256": "d1ac8a22b4254968eb709cb7e8035fa17d21be123c17b45a0d843d6c5a3ee09c",
+   "caracteres": 14286,
+   "funciones": [
+    "hzrAbierta",
+    "hzrArmar",
+    "hzrAsegurar",
+    "hzrBase",
+    "hzrBoxHTML",
+    "hzrDiasTxt",
+    "hzrElegible",
+    "hzrFalta",
+    "hzrOfrecer",
+    "hzrOfrecerBase",
+    "hzrPerfil",
+    "hzrResultado",
+    "hzrSub"
+   ]
+  },
+  {
+   "archivo": "js/03_hz-r65.js",
+   "bloque": "hz-r65",
+   "lineas_pagina": [
+    7445,
+    7608
+   ],
+   "sha256": "c489d0f75ea4be53980819305e055cc0cce5e311a1d233eac0e86c306d95a9e1",
+   "caracteres": 67546,
+   "funciones": [
+    "decorate",
+    "evHTML",
+    "index",
+    "lista",
+    "wait",
+    "wrapBuild"
+   ]
+  },
+  {
+   "archivo": "js/04_hz-r65-tabs.js",
+   "bloque": "hz-r65-tabs",
+   "lineas_pagina": [
+    8022,
+    8126
+   ],
+   "sha256": "f931f81b156c9c1ac4704e8593cd651e8844a75ecfc9500d56db7fc9bd9fb7de",
+   "caracteres": 10031,
+   "funciones": [
+    "build",
+    "draw",
+    "grupoCliente",
+    "oppHTML",
+    "opps",
+    "prosHTML",
+    "prospects",
+    "rowHTML",
+    "tier",
+    "wrap"
+   ]
+  },
+  {
+   "archivo": "js/05_hz-r65-rc.js",
+   "bloque": "hz-r65-rc",
+   "lineas_pagina": [
+    8138,
+    8273
+   ],
+   "sha256": "c598a7c427b0133dc21b6715a604d5529fbbd11d81a3b6153d886556870e3941",
+   "caracteres": 9060,
+   "funciones": [
+    "applyTop",
+    "decorate",
+    "hookBrand",
+    "imgs",
+    "rcFicha",
+    "wrapBuild",
+    "wrapRender"
+   ]
+  },
+  {
+   "archivo": "js/06_hz-r67.js",
+   "bloque": "hz-r67",
+   "lineas_pagina": [
+    8385,
+    8691
+   ],
+   "sha256": "a7317d788c59e44b90d3e777614be3a2af8bd574e592595278b3438230ae5161",
+   "caracteres": 30263,
+   "funciones": [
+    "alertHTML",
+    "catalog",
+    "ctrlHTML",
+    "entrega",
+    "fichaIndex",
+    "hookSeg",
+    "loadXLSX",
+    "mount",
+    "onFiles",
+    "paintBox",
+    "readVentas",
+    "refact",
+    "refreshAlert",
+    "remHTML",
+    "remount",
+    "save",
+    "wait",
+    "watch"
+   ]
+  },
+  {
+   "archivo": "js/07_hz-r68.js",
+   "bloque": "hz-r68",
+   "lineas_pagina": [
+    8696,
+    8821
+   ],
+   "sha256": "839c034a9eec47618327dec3434772352d6c612897846bd63799478ae66353f8",
+   "caracteres": 7276,
+   "funciones": [
+    "compraCRM",
+    "mark",
+    "recompraFicha",
+    "wrapBuild",
+    "wrapBuy",
+    "wrapLista",
+    "wrapRender"
+   ]
+  },
+  {
+   "archivo": "js/08_hz-r69.js",
+   "bloque": "hz-r69",
+   "lineas_pagina": [
+    8856,
+    9265
+   ],
+   "sha256": "a13d914797c14b7e4ce859170f1b507a1e107ac8e4704b58735d739c5c5474df",
+   "caracteres": 39651,
+   "funciones": [
+    "calc",
+    "cancelarDespacho",
+    "confirmarEntrega",
+    "corregirPago",
+    "csv",
+    "deshacerEntrega",
+    "guardarFactura",
+    "guardarPago",
+    "guardarPedido",
+    "hookSeg",
+    "html",
+    "indice",
+    "leerComp",
+    "leerR1",
+    "leerR2",
+    "logFicha",
+    "merge",
+    "modal",
+    "mount",
+    "onFiles",
+    "paintBox",
+    "pedirDespacho",
+    "refresh",
+    "remount",
+    "rowHTML",
+    "save",
+    "setMan",
+    "setOp",
+    "texto",
+    "tipoDe",
+    "vendMap",
+    "view",
+    "wait",
+    "watch"
+   ]
+  },
+  {
+   "archivo": "js/09_hz-r71-limpieza.js",
+   "bloque": "hz-r71-limpieza",
+   "lineas_pagina": [
+    9731,
+    9918
+   ],
+   "sha256": "f8542193c598d7004755ae5cfa452c974211d921f4ed03141c7e601fe39f440a",
+   "caracteres": 16803,
+   "funciones": [
+    "aplicar",
+    "bootFicha",
+    "conPlata",
+    "draw",
+    "hzDias",
+    "lista",
+    "pintarFicha",
+    "row",
+    "wrap"
+   ]
+  },
+  {
+   "archivo": "js/10_hz-r73-buscador.js",
+   "bloque": "hz-r73-buscador",
+   "lineas_pagina": [
+    10023,
+    10107
+   ],
+   "sha256": "e4eee6e7a5f9154c396c785433e14c0d27960d19f5a3cd1d2d8975f0a8662b93",
+   "caracteres": 7706,
+   "funciones": [
+    "digitos",
+    "fila",
+    "matches",
+    "paint",
+    "texto"
+   ]
+  }
+ ],
+ "sha256_motor": "a2df53007b21ea83fb4f6334196502e04cb1799809ffb42bebd828f539496739"
+}

@@ -1,0 +1,28 @@
+<script id="hz-seg-foto">
+/* seg-foto 1.0 · 01/12/2026 («Sí, arrancá» de Nicolás): foto diaria del Seguimiento para el datacenter.
+   Guarda en seguimientoFoto/<fecha> lo que propone hzSegBuild (grupo, puesto, ficha, tipo, acción, fecha, puntaje, atraso)
+   y la rueda del día. Una vez al abrir y después solo si cambió (revisa cada minuto). Loki la copia a Supabase
+   (motores.seguimiento) con loki/seguimiento_a_supa.py. No cambia nada de lo que se ve ni toca fichas. */
+(function(){
+ const VER='seg-foto 1.0',GR=['vencidos','agenda','postventa','base'];let ult='',corriendo=false;
+ function foto(){
+  if(corriendo)return;
+  try{
+   if(typeof st==='undefined'||!st.db||!st.loaded||typeof hzSegBuild!=='function'||typeof today!=='function'||!(st.ops||[]).length)return;
+   corriendo=true;
+   const q=st.q;let g;st.q='';try{g=hzSegBuild()}finally{st.q=q}
+   const filas=[],por={};
+   for(const k of GR){const l=Array.isArray(g&&g[k])?g[k]:[];por[k]=l.length;
+    l.forEach((a,i)=>filas.push({g:k,p:i+1,id:(a.o&&a.o.id)||'',e:String((a.o&&a.o.empresa)||'').slice(0,80),t:a.type||'',
+     l:String(a.label||'').slice(0,200),f:a.date||'',s:Math.round(Number(a.score)||0),d:Number(a.delay)||0}))}
+   const hoy=today(),r=st.rueda&&st.rueda.fecha===hoy?{ids:(st.rueda.ids||[]).slice(0,50),hechos:Object.keys(st.rueda.hechos||{}).slice(0,50)}:null;
+   const firma=JSON.stringify([hoy,filas.map(x=>[x.g,x.p,x.id,x.t,x.f,x.s]),r]);
+   if(firma===ult){corriendo=false;return}
+   const doc={fecha:hoy,version:VER,generado:new Date().toISOString(),n:filas.length,porGrupo:por,rueda:r,filas};
+   st.db.collection('seguimientoFoto').doc(hoy).set(doc).then(()=>{ult=firma}).catch(e=>console.warn('[seg-foto]',e)).finally(()=>{corriendo=false});
+  }catch(e){corriendo=false;console.warn('[seg-foto]',e)}
+ }
+ setTimeout(foto,8000);setInterval(foto,60000);
+ window.hzSegFoto={version:VER,foto};
+})();
+</script>

@@ -14,7 +14,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/controles/hooks/guardia_hacelo.py\""
+            "command": "python3 -I \"C:/Horizon/Horizon-Motores/controles/hooks/guardia_hacelo.py\""
           }
         ]
       }

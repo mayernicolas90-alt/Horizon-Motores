@@ -19,7 +19,7 @@ Uso (python3 -I): recompra.py --contrato · recompra.py --autotest · recompra.p
 """
 import datetime as D, importlib.util, json, os, re, statistics, sys
 
-VERSION = 'recompra 4.1 · 2026-11-24'
+VERSION = 'recompra 4.2 · 2026-12-01'
 AQUI = os.path.dirname(os.path.abspath(__file__))
 NOPROS = ['pogliotti', 'itsa', 'amma', 'mutual mercantil', 'obercom', 'wiltel', 'gigared', 'astesano', 'generaci', 'itc comunic',
           'ax internet', 'fibrazo', 'tv music', 'support internet', 'itelsa', 'comworks',
@@ -47,11 +47,13 @@ INV = re.compile(r'^(OLT|PLACAS|SWITCH|CMTS|NOTEBOOKS?|SERVER|FUENTES|PARTES|INF
 INVP = re.compile(r'\b(OLT|AN5516|AN6000|MA56\d\d|EA5800|C300|C320|C600|PLACA|GPOA|GPHF|GPFD|GPSF|HSCA|PIBA|CIOA|SCUN|MPWC|SWITCH|S57\d\d|S67\d\d|NE8000|EDFA|ODF|CHASIS|RECTIFICADOR|ETP48)', re.I)
 
 
-def ciclo_global(fechas, hoy):
+def ciclo_global(fechas, hoy, ult_cualquiera=None):
+    """4.2 (P3 del PM, 01/12): «dormido» mira la última compra de CUALQUIER cosa (también OLT y placas); el ciclo sigue
+    midiéndose sin equipos de inversión. Antes Genovesio (placa 01/10) y Gómez (06/10) salían dormidos."""
     rec = sorted(f for f in set(fechas) if (hoy - f).days <= 730)
     if not fechas:
         return None, None, 'sin_patron'
-    ult = max(fechas)
+    ult = max(list(fechas) + ([ult_cualquiera] if ult_cualquiera else []))
     if len(rec) < 3:
         return None, None, 'dormido' if (hoy - ult).days > 365 else 'sin_patron'
     gaps = sorted(g for g in ((b - a).days for a, b in zip(rec, rec[1:])) if g > 0)
@@ -84,7 +86,7 @@ def excluida(cli):
 def calcular(renglones, hoy):
     """renglones: dicts {cuit, cliente, fecha, tid, producto, marca, cantidad_neta} de compras firmes. Devuelve (skus, clientes)."""
     hoy = fd(hoy)
-    nombre, grupos, marca_de, glob = {}, {}, {}, {}
+    nombre, grupos, marca_de, glob, ult_any = {}, {}, {}, {}, {}
     for r in sorted(renglones, key=lambda r: (r['fecha'], int(re.sub(r'\D', '', str(r['tid'])) or 0))):
         prod, marca = (r['producto'] or '').strip(), (r['marca'] or '').strip()
         if not r['cuit'] or (r['cantidad_neta'] or 0) <= 0 or NOPROD.search(prod):
@@ -92,6 +94,7 @@ def calcular(renglones, hoy):
         lin = linea(marca, prod)
         fam = ('ONT FiberHome (cualquier modelo)' if lin == 'FiberHome' else 'ONU Huawei → reemplazo FH' if lin == 'Huawei' else prod) if ONT.search(prod) else prod
         nombre[r['cuit']] = (r['cliente'] or '').strip()
+        ult_any[r['cuit']] = max(ult_any.get(r['cuit'], fd(r['fecha'])), fd(r['fecha']))
         if not INV.search(str(r.get('subfamilia') or r.get('familia') or prod)) and not INVP.search(prod):
             glob.setdefault(r['cuit'], []).append(fd(r['fecha']))
         marca_de[(r['cuit'], fam)] = marca
@@ -141,7 +144,7 @@ def calcular(renglones, hoy):
                              ultima=max(s['ultima'] for s in ss), proxima=f['proxima'], skus=len(ss),
                              skus_le_toca=sum(s['estado'] == 'Le toca' for s in ss), skus_atrasados=sum(s['estado'] == 'Atrasado' for s in ss),
                              excluida=f['excluida'], calculado=hoy.isoformat(),
-                             **dict(zip(('ciclo_global', 'proxima_global', 'estado_global'), ciclo_global(glob.get(cuit, []), hoy)))))
+                             **dict(zip(('ciclo_global', 'proxima_global', 'estado_global'), ciclo_global(glob.get(cuit, []), hoy, ult_any.get(cuit))))))
     return skus, clientes
 
 
@@ -217,6 +220,8 @@ def autotest():
         ('resumen por cliente: el estado más urgente primero', next(c for c in cli if c['cuit'] == '1')['estado'] == 'Le toca'),
         ('ciclo global: compra algo cada ~30 días aunque cada producto tenga 1 compra', (lambda c: c['ciclo_global'] == 30 and c['estado_global'] == 'toca')(
             next(c for c in calcular([R('20', 'Cliente Z', f, p, 'FiberHome', 1) for f, p in (('2026-08-25', 'Drop'), ('2026-09-24', 'Caja FitDP'), ('2026-10-24', 'Cable ADSS'))], hoy)[1]))),
+        ('P3: compró una placa hace 2 meses → no es dormido aunque las ONT sean de 2024', next(c for c in calcular([R('22', 'Cliente G', '2024-03-01', 'Ont Gpon HG8245', 'HW', 50), R('22', 'Cliente G', '2026-10-01', 'PLACA GPCMM', 'HW', 1)], hoy)[1])['estado_global'] != 'dormido'),
+        ('P3: sin compras en más de un año sigue dormido', next(c for c in calcular([R('23', 'Cliente H', '2024-03-01', 'Ont Gpon HG8245', 'HW', 50)], hoy)[1])['estado_global'] == 'dormido'),
         ('ciclo global sin equipos de inversión (OLT, placas)', next(c for c in calcular([R('21', 'Cliente W', f, 'OLT AN6000-2', 'FiberHome', 1) for f in ('2026-08-25', '2026-09-24', '2026-10-24')], hoy)[1])['estado_global'] == 'sin_patron'),
     ]
     for t, ok in casos:

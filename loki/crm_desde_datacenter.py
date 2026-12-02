@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""crm_desde_datacenter.py 0.1 · 01/12/2026 · el CRM (artifact 5SPm) copia lo que manda el datacenter.
+
+Nicolás 01/12: «hacelo y que quede automatizado, todo tiene que apuntar al datacenter». En lo comercial manda comercial.*
+(Supabase, lo escribe Loki): estado, vencimiento, revisión y motivo de pérdida de cada cotización, y último contacto, próxima
+fecha y próxima acción de cada ficha. El CRM es la vista: este motor arma los documentos del CRM que quedaron atrás.
+
+Dos pasos (el CRM solo se escribe desde una sesión de Claude con ArtifactData):
+  1. preparar: lee el CRM exportado (ArtifactData list con out_dir de cotizaciones y oportunidades) y comercial.*; por cada
+     documento que difiere en un campo del mapa, deja el documento completo con los valores del datacenter en salida/docs/,
+     corre el auditor (C1-C5) y, si da PASA, escribe el manifiesto del Publicador (~/.cache/loki-publicador/manifiesto.json)
+     con la huella de cada documento: la guardia G02 deja pasar esas escrituras (set + file_path) sin pedir «hacelo»
+     (DEC-1124c), solo si coinciden con el manifiesto y tienen menos de 3 horas.
+  2. verificar: con el CRM releído, cada documento escrito tiene que coincidir con su huella → PASA.
+Nunca borra un valor del CRM (vacío en el datacenter no pisa), nunca toca ítems, precios ni montos, y si el CRM es MÁS NUEVO
+que el datacenter en ese documento no lo pisa: lo informa como conflicto para traerlo al datacenter.
+
+Uso (python -I):
+  crm_desde_datacenter.py preparar --crm DIR --salida DIR [--versiones VERS.json]
+  crm_desde_datacenter.py verificar --crm DIR --salida DIR
+  crm_desde_datacenter.py --autotest
+"""
+import datetime as D, glob, hashlib, importlib.util, json, os, sys
+
+VERSION = 'crm_desde_datacenter 0.1 · 2026-12-01'
+AQUI = os.path.dirname(os.path.abspath(__file__))
+MANIFIESTO = os.path.expanduser('~/.cache/loki-publicador/manifiesto.json')
+VOLATIL = {'actualizado', 'generado'}
+# colección del CRM → (tabla del datacenter, {campo datacenter: campo CRM})
+MAPA = {
+    'cotizaciones': ('comercial.cotizacion', {'estado': 'estado', 'vence': 'vence', 'revision': 'revisionFecha',
+                                              'motivo_perdida': 'motivoPerdida'}),
+    'oportunidades': ('comercial.oportunidad', {'ultimo_contacto': 'ultimoContacto', 'proxima_fecha': 'proximaFecha',
+                                                'proxima_accion': 'proximaAccion'}),
+}
+PROHIBIDOS = {'items', 'total', 'neto', 'ivaTotal', 'tc', 'monto', 'precio', 'historial', 'cuit'}
+TOPE = 200
+
+
+def canon(x):
+    if isinstance(x, float) and x.is_integer():
+        return int(x)
+    if isinstance(x, dict):
+        return {k: canon(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [canon(v) for v in x]
+    return x
+
+
+def huella(doc):
+    """La misma huella que usa la guardia G02 (sin campos volátiles)."""
+    d = canon({k: v for k, v in doc.items() if k not in VOLATIL})
+    return hashlib.sha256(json.dumps(d, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()[:16]
+
+
+def vacio(v):
+    return v is None or (isinstance(v, str) and not v.strip())
+
+
+def leer_crm(dir_crm):
+    out = {}
+    for col in MAPA:
+        for f in glob.glob(os.path.join(dir_crm, col, '*.json')):
+            out[(col, os.path.basename(f)[:-5])] = json.load(open(f, encoding='utf-8'))
+    return out
+
+
+def leer_dc(supa):
+    out = {}
+    for col, (tabla, campos) in MAPA.items():
+        cols = ', '.join(['id', 'actualizado'] + list(campos))
+        for r in supa(f'SELECT {cols} FROM {tabla}'):
+            out[(col, r['id'])] = r
+    return out
+
+
+def comparar(crm, dc):
+    """→ (cambios {(col,id): (doc_nuevo, {campo: (antes, despues)})}, conflictos [...], sin_par)"""
+    cambios, conflictos, sin_par = {}, [], 0
+    for (col, did), doc in crm.items():
+        r = dc.get((col, did))
+        if r is None:
+            sin_par += 1
+            continue
+        dif = {}
+        for c_dc, c_crm in MAPA[col][1].items():
+            v = r.get(c_dc)
+            if vacio(v) or str(doc.get(c_crm) or '') == str(v):
+                continue
+            dif[c_crm] = (doc.get(c_crm), v)
+        if not dif:
+            continue
+        a_crm, a_dc = str(doc.get('actualizado') or '')[:19], str(r.get('actualizado') or '')[:19]
+        if not a_dc or (a_crm and a_dc <= a_crm):
+            # 0.1: solo se copia lo que cambió en el datacenter DESPUÉS del CRM. Si el CRM es igual o más nuevo, la diferencia
+            # viene de la mudanza (valores calculados al copiar) o de un cambio hecho en el CRM: no se pisa, se informa.
+            conflictos.append({'coleccion': col, 'id': did, 'crm_actualizado': a_crm, 'dc_actualizado': a_dc,
+                               'tipo': 'crm_mas_nuevo' if a_crm > a_dc else 'sin_cambio_en_datacenter',
+                               'campos': {k: {'crm': a, 'datacenter': b} for k, (a, b) in dif.items()}})
+            continue
+        nuevo = dict(doc)
+        for k, (_, v) in dif.items():
+            nuevo[k] = v
+        if col == 'cotizaciones' and a_dc:
+            nuevo['actualizado'] = str(r.get('actualizado'))
+        cambios[(col, did)] = (nuevo, dif)
+    return cambios, conflictos, sin_par
+
+
+def auditar(crm, cambios):
+    """C1 solo campos del mapa · C2 nada prohibido · C3 nada se vacía · C4 tope · C5 el resto del documento igual."""
+    fallas = []
+    for (col, did), (nuevo, dif) in cambios.items():
+        viejo = crm[(col, did)]
+        tocados = {k for k in set(viejo) | set(nuevo) if k not in VOLATIL and viejo.get(k) != nuevo.get(k)}
+        permitidos = set(MAPA[col][1].values())
+        if tocados - permitidos:
+            fallas.append(f'C1 {col}/{did}: cambia {sorted(tocados - permitidos)}')
+        if tocados & PROHIBIDOS:
+            fallas.append(f'C2 {col}/{did}: toca {sorted(tocados & PROHIBIDOS)}')
+        if any(vacio(nuevo.get(k)) for k in tocados):
+            fallas.append(f'C3 {col}/{did}: deja vacío un campo')
+        if set(viejo) - set(nuevo):
+            fallas.append(f'C5 {col}/{did}: se pierden campos')
+    if len(cambios) > TOPE:
+        fallas.append(f'C4: {len(cambios)} documentos (tope {TOPE}): revisar antes de publicar')
+    return ('FALLA' if fallas else 'PASA'), fallas
+
+
+def preparar(dir_crm, salida, supa, versiones=None, manifiesto=MANIFIESTO):
+    crm = leer_crm(dir_crm)
+    if not crm:
+        print('FALLA: no encontré el CRM exportado en', dir_crm); return 1
+    cambios, conflictos, sin_par = comparar(crm, leer_dc(supa))
+    estado, fallas = auditar(crm, cambios)
+    vers = json.load(open(versiones, encoding='utf-8')) if versiones else {}
+    lista, writes = [], []
+    for (col, did), (nuevo, dif) in sorted(cambios.items()):
+        p = os.path.abspath(os.path.join(salida, 'docs', col, did + '.json'))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        json.dump(nuevo, open(p, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+        lista.append({'collection': col, 'doc_id': did, 'file_path': p, 'sha': huella(nuevo),
+                      'campos': {k: [a, b] for k, (a, b) in dif.items()}})
+        w = {'op': 'set', 'collection': col, 'doc_id': did, 'file_path': p}
+        if f'{col}/{did}' in vers:
+            w['if_version'] = vers[f'{col}/{did}']
+        writes.append(w)
+    lotes = [writes[i:i + 50] for i in range(0, len(writes), 50)]
+    os.makedirs(salida, exist_ok=True)
+    json.dump({'version': VERSION, 'lotes': lotes}, open(os.path.join(salida, 'lotes.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    json.dump(conflictos, open(os.path.join(salida, 'conflictos.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    man = {'motor': 'crm_desde_datacenter', 'version': VERSION, 'auditor': estado, 'fallas': fallas,
+           'creado': D.datetime.now(D.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z'), 'cambios': lista}
+    json.dump(man, open(os.path.join(salida, 'manifiesto.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    if estado == 'PASA' and lista:
+        os.makedirs(os.path.dirname(manifiesto), exist_ok=True)
+        json.dump(man, open(manifiesto, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    for c in lista:
+        print(f"  {c['collection']}/{c['doc_id']}: " + ' · '.join(f'{k} {a!r}→{b!r}' for k, (a, b) in c['campos'].items()))
+    nuevos = [c for c in conflictos if c['tipo'] == 'crm_mas_nuevo']
+    for c in nuevos:
+        print(f"  CONFLICTO {c['coleccion']}/{c['id']}: el CRM es más nuevo ({c['crm_actualizado'][:10]}) · {list(c['campos'])}")
+    print(f"CRM ← datacenter: {len(crm)} documentos del CRM · {len(lista)} a actualizar · {len(nuevos)} conflictos (CRM más nuevo) · "
+          f"{len(conflictos) - len(nuevos)} diferencias sin cambio en el datacenter (no se copian) · "
+          f"{sin_par} sin par en el datacenter · auditor {estado}" + (f" ({'; '.join(fallas)})" if fallas else '')
+          + (f" · {len(lotes)} lote(s) en {os.path.join(salida, 'lotes.json')}" if lista else ''))
+    return 0 if estado == 'PASA' else 1
+
+
+def verificar(dir_crm, salida):
+    man = json.load(open(os.path.join(salida, 'manifiesto.json'), encoding='utf-8'))
+    crm = leer_crm(dir_crm)
+    mal = [f"{c['collection']}/{c['doc_id']}" for c in man['cambios']
+           if (c['collection'], c['doc_id']) not in crm or huella(crm[(c['collection'], c['doc_id'])]) != c['sha']]
+    print(f"verificar CRM ← datacenter: {len(man['cambios']) - len(mal)}/{len(man['cambios'])} iguales · "
+          + ('PASA' if not mal else 'FALLA: ' + ', '.join(mal)))
+    return 0 if not mal else 1
+
+
+def _espejo():
+    sp = importlib.util.spec_from_file_location('espejo', os.path.expanduser('~/.loki/espejo.py'))
+    m = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(m)
+    return lambda sql: m.supa(sql, solo_lectura=True)
+
+
+def autotest():
+    import tempfile
+    d = tempfile.mkdtemp()
+    crm_dir, sal, man = os.path.join(d, 'crm'), os.path.join(d, 'sal'), os.path.join(d, 'm.json')
+    docs = {('cotizaciones', 'q1'): {'numero': 'NM1', 'estado': 'enviada', 'vence': '2026-12-01', 'total': 10, 'items': [1], 'actualizado': '2026-11-20T00:00:00Z'},
+            ('cotizaciones', 'q2'): {'numero': 'NM2', 'estado': 'enviada', 'actualizado': '2026-12-05T00:00:00Z'},
+            ('cotizaciones', 'q3'): {'numero': 'NM3', 'estado': 'aceptada', 'motivoPerdida': 'x', 'actualizado': '2026-11-01T00:00:00Z'},
+            ('oportunidades', 'o1'): {'empresa': 'A', 'proximaFecha': '2026-11-01', 'historial': [], 'actualizado': '2026-11-01'}}
+    for (c, i), v in docs.items():
+        os.makedirs(os.path.join(crm_dir, c), exist_ok=True)
+        json.dump(v, open(os.path.join(crm_dir, c, i + '.json'), 'w'))
+    dc = {'comercial.cotizacion': [
+              {'id': 'q1', 'actualizado': '2026-12-01T13:00:00Z', 'estado': 'rechazada', 'vence': '2026-12-01', 'revision': '2026-12-03', 'motivo_perdida': 'Precio'},
+              {'id': 'q2', 'actualizado': '2026-12-01T13:00:00Z', 'estado': 'rechazada', 'vence': None, 'revision': None, 'motivo_perdida': None},
+              {'id': 'q3', 'actualizado': '2026-12-01T13:00:00Z', 'estado': 'aceptada', 'vence': None, 'revision': None, 'motivo_perdida': ''}],
+          'comercial.oportunidad': [{'id': 'o1', 'actualizado': '2026-12-01', 'ultimo_contacto': '2026-12-01', 'proxima_fecha': '2026-12-08', 'proxima_accion': None},
+                                    {'id': 'o9', 'actualizado': '2026-12-01', 'ultimo_contacto': '2026-12-01', 'proxima_fecha': None, 'proxima_accion': None}]}
+    supa = lambda sql: dc[sql.split(' FROM ')[1].strip()]
+    r = preparar(crm_dir, sal, supa, manifiesto=man)
+    m = json.load(open(man))
+    cam = {(c['collection'], c['doc_id']): c for c in m['cambios']}
+    q1 = json.load(open(cam[('cotizaciones', 'q1')]['file_path']))
+    conf = json.load(open(os.path.join(sal, 'conflictos.json')))
+    lotes = json.load(open(os.path.join(sal, 'lotes.json')))['lotes']
+    sys.path.insert(0, os.path.join(os.path.dirname(AQUI), 'controles', 'hooks'))
+    try:
+        import guardia_hacelo as G
+        ev = {'tool_input': {'action': 'batch', 'writes': lotes[0]}, 'transcript_path': None}
+        guardia = G.decidir(ev, man)[0] == 0
+    except Exception as e:
+        print('  (guardia no disponible:', e, ')'); guardia = False
+    for (c, i), v in docs.items():      # verificar: CRM releído = lo escrito
+        if (c, i) in cam:
+            json.dump(json.load(open(cam[(c, i)]['file_path'])), open(os.path.join(crm_dir, c, i + '.json'), 'w'))
+    casos = [('auditor PASA y manifiesto escrito', r == 0 and m['auditor'] == 'PASA'),
+             ('cotización: estado, revisión y motivo del datacenter', q1['estado'] == 'rechazada' and q1['revisionFecha'] == '2026-12-03' and q1['motivoPerdida'] == 'Precio'),
+             ('no toca ítems ni total', q1['items'] == [1] and q1['total'] == 10),
+             ('CRM más nuevo no se pisa: conflicto', ('cotizaciones', 'q2') not in cam and any(c['id'] == 'q2' and c['tipo'] == 'crm_mas_nuevo' for c in conf)),
+             ('vacío en el datacenter no borra', ('cotizaciones', 'q3') not in cam),
+             ('ficha: próxima fecha y último contacto', ('oportunidades', 'o1') in cam and set(cam[('oportunidades', 'o1')]['campos']) == {'proximaFecha', 'ultimoContacto'}),
+             ('auditor frena un cambio fuera del mapa', auditar({('cotizaciones', 'x'): {'total': 1}}, {('cotizaciones', 'x'): ({'total': 2}, {})})[0] == 'FALLA'),
+             ('la guardia G02 deja pasar el lote del manifiesto', guardia),
+             ('verificar da PASA con el CRM releído', verificar(crm_dir, sal) == 0)]
+    for n, v in casos:
+        print(('  OK    ' if v else '  FALLA ') + n)
+    ok = sum(v for _, v in casos)
+    print(f'autotest crm_desde_datacenter: {ok}/{len(casos)}')
+    return 0 if ok == len(casos) else 1
+
+
+if __name__ == '__main__':
+    a = sys.argv[1:]
+    arg = lambda k: a[a.index(k) + 1] if k in a else None
+    if '--autotest' in a:
+        sys.exit(autotest())
+    if a and a[0] == 'preparar' and arg('--crm') and arg('--salida'):
+        sys.exit(preparar(arg('--crm'), arg('--salida'), _espejo(), arg('--versiones')))
+    if a and a[0] == 'verificar' and arg('--crm') and arg('--salida'):
+        sys.exit(verificar(arg('--crm'), arg('--salida')))
+    print(__doc__); sys.exit(2)
