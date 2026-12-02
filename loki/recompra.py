@@ -14,12 +14,22 @@ Lo que cambia en la 4.0: la fuente (compras ya limpias: NC vinculadas a su factu
 y la salida (tablas rec_sku y rec_cliente en Turso en lugar de Excel/JSON). Calcula para todos los clientes y marca con
 «excluida» las cuentas de otros vendedores según la lista de la v3.1: el que usa el resultado decide.
 
-Uso (python3 -I): recompra.py --contrato · recompra.py --autotest · recompra.py correr [--loki ruta] [--hoy AAAA-MM-DD]
-                  recompra.py simular [--hoy AAAA-MM-DD]   (calcula sin escribir y muestra el JSON)
+4.3 (02/12/2026, P2 del PM, Nicolás «ok, haganlo»): corre desde el datacenter (Supabase), no desde Turso.
+  · fuente: biblioteca.ventas (Finnegans R10). Facturas (FACTVENELEC, FCEVTAELEC, FACTVEN, FACT-CTAORD) menos sus notas de
+    crédito (NCVEE, NCV, FCENCVTAELEC): la NC se descuenta de su factura según limpieza_pm.fin_vinculo_nc (firme) y, si no
+    está vinculada, de la última factura anterior del mismo CUIT y producto. Fuera: anticipos y diferencias de cambio.
+  · exclusiones de UNA sola fuente: clientes.cuenta trabajar=0 (junta no prospectar, otro vendedor y fichas archivadas del
+    CRM y la lista D07) más las fichas de comercial.oportunidad con no_prospectar u otro_vendedor, por CUIT. La lista de
+    nombres NOPROS queda solo para la corrida vieja de Turso.
+  · salida: motores.recompra_sku y motores.recompra_cliente (dueño loki, foto con la fecha de la última venta).
+
+Uso (python3 -I): recompra.py --contrato · recompra.py --autotest
+                  recompra.py supa [--escribir] [--hoy AAAA-MM-DD]        4.3: desde el datacenter (sin --escribir: en seco)
+                  recompra.py correr|simular [--loki ruta] [--hoy …]     (Turso, de archivo)
 """
 import datetime as D, importlib.util, json, os, re, statistics, sys
 
-VERSION = 'recompra 4.2 · 2026-12-01'
+VERSION = 'recompra 4.3 · 2026-12-02'
 AQUI = os.path.dirname(os.path.abspath(__file__))
 NOPROS = ['pogliotti', 'itsa', 'amma', 'mutual mercantil', 'obercom', 'wiltel', 'gigared', 'astesano', 'generaci', 'itc comunic',
           'ax internet', 'fibrazo', 'tv music', 'support internet', 'itelsa', 'comworks',
@@ -83,9 +93,11 @@ def excluida(cli):
     return c in EXACTOS or any(k in c for k in NOPROS)
 
 
-def calcular(renglones, hoy):
-    """renglones: dicts {cuit, cliente, fecha, tid, producto, marca, cantidad_neta} de compras firmes. Devuelve (skus, clientes)."""
+def calcular(renglones, hoy, excluidas=None):
+    """renglones: dicts {cuit, cliente, fecha, tid, producto, marca, cantidad_neta} de compras firmes. Devuelve (skus, clientes).
+    excluidas (4.3): conjunto de CUIT (11 dígitos) de una sola fuente; sin él, la lista de nombres de la v3.1."""
     hoy = fd(hoy)
+    excl = (lambda cuit, nom: re.sub(r'\D', '', str(cuit)) in excluidas) if excluidas is not None else (lambda cuit, nom: excluida(nom))
     nombre, grupos, marca_de, glob, ult_any = {}, {}, {}, {}, {}
     for r in sorted(renglones, key=lambda r: (r['fecha'], int(re.sub(r'\D', '', str(r['tid'])) or 0))):
         prod, marca = (r['producto'] or '').strip(), (r['marca'] or '').strip()
@@ -129,7 +141,7 @@ def calcular(renglones, hoy):
                          primera=fechas[0].isoformat(), ultima=ult.isoformat(), dias_desde_ultima=dias_ult, ciclo_dias=ciclo,
                          proxima=(ult + D.timedelta(days=ciclo)).isoformat() if ciclo else None,
                          cant_prom=round(sum(cants) / n), cant_ult=round(cants[-1]), cant_total=round(sum(cants)), estado=estado,
-                         excluida=int(excluida(nombre[cuit]))))
+                         excluida=int(excl(cuit, nombre[cuit]))))
     # ONU Huawei ya migradas a ONT FH no son reemplazo
     fh = {s['cuit']: s['ultima'] for s in skus if s['sku'].startswith('ONT FiberHome')}
     for s in skus:
@@ -178,6 +190,96 @@ def resumen(skus, clientes):
     return {'skus': len(skus), 'clientes': len(clientes), 'por_estado': est}
 
 
+# ---------------------------------------------------------------- 4.3: datacenter
+FA_TIPOS = {'FACTVENELEC', 'FCEVTAELEC', 'FACTVEN', 'FACT-CTAORD'}
+NC_TIPOS = {'NCVEE', 'NCV', 'FCENCVTAELEC'}
+
+
+def c11(c):
+    return re.sub(r'\D', '', str(c or ''))
+
+
+def netear(ventas, vinculos):
+    """ventas: filas de biblioteca.ventas · vinculos: {(empresa, nc_doc): factura_doc} firmes → renglones con cantidad_neta.
+    Devuelve (renglones, nc_sin_factura)."""
+    tipo = lambda d: (d or '').split(' - ')[0].strip()
+    lin, sin = {}, 0
+    for v in sorted(ventas, key=lambda v: v['fecha'] or ''):
+        if tipo(v['doc']) in FA_TIPOS and float(v['cantidad'] or 0) > 0:
+            k = (v['empresa'], v['doc'], (v['producto'] or '').strip())
+            if k not in lin:
+                lin[k] = dict(cuit=c11(v['cuit']), cliente=v['cliente'], fecha=v['fecha'], tid=v['doc'], producto=k[2], marca=v['marca'],
+                              familia=v['familia'], subfamilia=v['subfamilia'], cantidad_neta=0.0)
+            lin[k]['cantidad_neta'] += float(v['cantidad'])
+    for v in ventas:
+        if tipo(v['doc']) not in NC_TIPOS:
+            continue
+        q, prod = abs(float(v['cantidad'] or 0)), (v['producto'] or '').strip()
+        k = (v['empresa'], vinculos.get((v['empresa'], v['doc'])), prod)
+        if k not in lin:
+            cand = [x for x in lin.values() if x['cuit'] == c11(v['cuit']) and x['producto'] == prod and x['fecha'] <= (v['fecha'] or '')]
+            k = None
+            if cand:
+                ult = max(cand, key=lambda x: x['fecha'])
+                k = next(kk for kk, x in lin.items() if x is ult)
+        if k is None:
+            sin += 1
+            continue
+        lin[k]['cantidad_neta'] -= q
+    return [r for r in lin.values() if r['cantidad_neta'] > 0.0001], sin
+
+
+def _espejo():
+    sp = importlib.util.spec_from_file_location('espejo', os.path.expanduser('~/.loki/espejo.py'))
+    m = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(m)
+    return m
+
+
+def leer_supa(E):
+    q = lambda sql: E.supa(sql, solo_lectura=True)
+    ventas = q("SELECT empresa, doc, fecha, cliente, cuit, producto, cantidad, marca, familia, subfamilia FROM biblioteca.ventas")
+    vinc = {(r['empresa'], r['nc_doc']): r['factura_doc'] for r in q("SELECT empresa, nc_doc, factura_doc FROM limpieza_pm.fin_vinculo_nc WHERE estado='firme'")}
+    excl = {r['c'] for r in q("SELECT cuit11 c FROM clientes.cuenta WHERE trabajar=0 AND cuit11 IS NOT NULL UNION "
+                              "SELECT cuit11 FROM comercial.oportunidad WHERE (no_prospectar=1 OR otro_vendedor=1) AND cuit11 IS NOT NULL")}
+    ren, sin = netear(ventas, vinc)
+    return ren, excl, max(v['fecha'] for v in ventas), sin
+
+
+def escribir_supa(E, skus, clientes, foto):
+    L = E.lit
+    val = lambda v: 'NULL' if v is None else str(v) if isinstance(v, (int, float)) else L(str(v))
+    def ins(tabla, cols, filas):
+        return ''.join(f"INSERT INTO {tabla} ({', '.join(cols)}, cuit11, foto, dueno) VALUES "
+                       + ', '.join('(' + ', '.join(val(f[c]) for c in cols) + f", {L(f['cuit'])}, {L(foto)}, 'loki')" for f in filas[i:i + 400]) + '; '
+                       for i in range(0, len(filas), 400))
+    det = json.dumps({'motor': VERSION, 'foto': foto, 'skus': len(skus), 'clientes': len(clientes)}, ensure_ascii=False)
+    E.supa('BEGIN; SET LOCAL ROLE loki; DELETE FROM motores.recompra_sku; DELETE FROM motores.recompra_cliente; '
+           + ins('motores.recompra_sku', COLS_SKU, skus) + ins('motores.recompra_cliente', COLS_CLI, clientes)
+           + "INSERT INTO control.registro (cuando, agente, tabla, operacion, fila_id, motor, version, filas, detalle) VALUES "
+           f"(now(), 'loki', 'motores.recompra_cliente', 'insert', NULL, 'recompra', '4.3', {len(skus) + len(clientes)}, {L(det)}::jsonb); COMMIT;",
+           solo_lectura=False)
+    r = E.supa("SELECT (SELECT count(*) FROM motores.recompra_sku) s, (SELECT count(*) FROM motores.recompra_cliente) c", solo_lectura=True)[0]
+    ok = int(r['s']) == len(skus) and int(r['c']) == len(clientes)
+    print(f"grabado: recompra_sku {r['s']} · recompra_cliente {r['c']} · {'PASA' if ok else 'FALLA'}")
+    return ok
+
+
+def correr_supa(hoy, escribir_=False):
+    E = _espejo()
+    ren, excl, hasta, sin = leer_supa(E)
+    skus, cli = calcular(ren, hoy, excl)
+    novi = next((c for c in cli if c['cuit'] == '23921386389'), None)
+    print(f"{VERSION} · ventas hasta {hasta} · {len(ren)} renglones netos · NC sin factura {sin} · excluidas por CUIT {len(excl)}")
+    print('RESUMEN ' + json.dumps(resumen(skus, cli), ensure_ascii=False))
+    print(f"clientes {len(cli)} · excluidos {sum(c['excluida'] for c in cli)} · estado_global "
+          + json.dumps({e: sum(c['estado_global'] == e for c in cli) for e in sorted({c['estado_global'] for c in cli})}, ensure_ascii=False))
+    print(f"caso Novi (23-92138638-9): {'excluida' if novi and novi['excluida'] else 'NO excluida' if novi else 'sin compras'}")
+    if not escribir_:
+        print('en seco: no se escribió nada (--escribir para grabar)'); return 0
+    return 0 if escribir_supa(E, skus, cli, f'biblioteca.ventas hasta {hasta} · calculado {hoy}') else 1
+
+
 # ---------------------------------------------------------------- autotest (sin datos reales)
 def autotest():
     hoy = '2026-11-24'
@@ -222,6 +324,20 @@ def autotest():
             next(c for c in calcular([R('20', 'Cliente Z', f, p, 'FiberHome', 1) for f, p in (('2026-08-25', 'Drop'), ('2026-09-24', 'Caja FitDP'), ('2026-10-24', 'Cable ADSS'))], hoy)[1]))),
         ('P3: compró una placa hace 2 meses → no es dormido aunque las ONT sean de 2024', next(c for c in calcular([R('22', 'Cliente G', '2024-03-01', 'Ont Gpon HG8245', 'HW', 50), R('22', 'Cliente G', '2026-10-01', 'PLACA GPCMM', 'HW', 1)], hoy)[1])['estado_global'] != 'dormido'),
         ('P3: sin compras en más de un año sigue dormido', next(c for c in calcular([R('23', 'Cliente H', '2024-03-01', 'Ont Gpon HG8245', 'HW', 50)], hoy)[1])['estado_global'] == 'dormido'),
+        ('4.3: excluidas por CUIT de una sola fuente (Novi = excluida)', (lambda sk: next(s for s in sk if c11(s['cuit']) == '23921386389')['excluida'] == 1
+            and next(s for s in sk if s['cuit'] == '1')['excluida'] == 0)(calcular([R('23-92138638-9', 'Arturo Andrés Novi Gambardella', '2026-10-01', 'Drop', 'ZTT', 5),
+            R('1', 'Cliente A', '2026-10-01', 'Drop', 'ZTT', 5)], hoy, {'23921386389'})[0])),
+        ('4.3: la NC se descuenta de su factura vinculada', (lambda r: len(r[0]) == 1 and r[0][0]['cantidad_neta'] == 60 and r[1] == 0)(netear(
+            [dict(empresa='H', doc='FACTVENELEC - 1', fecha='2026-10-01', cliente='X', cuit='30-1', producto='Ont A', cantidad='100', marca='FiberHome', familia='', subfamilia=''),
+             dict(empresa='H', doc='FACTVENELEC - 2', fecha='2026-10-05', cliente='X', cuit='30-1', producto='Ont B', cantidad='10', marca='FiberHome', familia='', subfamilia=''),
+             dict(empresa='H', doc='NCVEE - 9', fecha='2026-10-10', cliente='X', cuit='30-1', producto='Ont A', cantidad='-40', marca='FiberHome', familia='', subfamilia=''),
+             dict(empresa='H', doc='NCVEE - 8', fecha='2026-10-11', cliente='X', cuit='30-1', producto='Ont B', cantidad='-10', marca='FiberHome', familia='', subfamilia='')],
+            {('H', 'NCVEE - 9'): 'FACTVENELEC - 1'}))),
+        ('4.3: NC sin vínculo va a la última factura del mismo CUIT y producto; anticipos fuera', (lambda r: [x['cantidad_neta'] for x in r[0]] == [5.0])(netear(
+            [dict(empresa='H', doc='FACTVENELEC - 1', fecha='2026-09-01', cliente='X', cuit='30-1', producto='Drop', cantidad='5', marca='ZTT', familia='', subfamilia=''),
+             dict(empresa='H', doc='FACTVENELEC - 3', fecha='2026-10-01', cliente='X', cuit='30-1', producto='Drop', cantidad='5', marca='ZTT', familia='', subfamilia=''),
+             dict(empresa='H', doc='NCV - 4', fecha='2026-10-02', cliente='X', cuit='30-1', producto='Drop', cantidad='-5', marca='ZTT', familia='', subfamilia=''),
+             dict(empresa='H', doc='FACTANTI - 5', fecha='2026-10-03', cliente='X', cuit='30-1', producto='Anticipo', cantidad='1', marca='', familia='', subfamilia='')], {}))),
         ('ciclo global sin equipos de inversión (OLT, placas)', next(c for c in calcular([R('21', 'Cliente W', f, 'OLT AN6000-2', 'FiberHome', 1) for f in ('2026-08-25', '2026-09-24', '2026-10-24')], hoy)[1])['estado_global'] == 'sin_patron'),
     ]
     for t, ok in casos:
@@ -240,6 +356,8 @@ if __name__ == '__main__':
     if '--contrato' in a:
         print(json.dumps(dict(CONTRATO, version=VERSION), ensure_ascii=False))
         sys.exit(0)
+    if a[:1] == ['supa']:
+        sys.exit(correr_supa(hoy, '--escribir' in a))
     if a[:1] in (['correr'], ['simular']):
         db = loki(arg('--loki')).conectar()
         skus, cli = calcular(leer(db), hoy)
