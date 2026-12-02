@@ -21,8 +21,9 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 PROYECTO = 'dvmdwmytlqubllchkeii'
 API = f'https://api.supabase.com/v1/projects/{PROYECTO}/database/query'
 # tabla de Turso (contrato del motor) → tabla de Supabase (nota ar de la mudanza)
-DESTINO = {'rec_cliente': 'motores.recompra_cliente', 'rec_sku': 'motores.recompra_sku', 'pun_fichas': 'motores.puntaje',
-           'por_dia': 'motores.portada', 'cue_cuentas': 'clientes.cuenta', 'cue_cuit': 'clientes.cuit', 'cue_marca': 'clientes.marca'}
+# 0.3.1 (02/12): recompra (4.3), puntaje y portada (desde_supabase) se calculan desde el datacenter: el espejo ya no los
+# copia de Turso (el 02/12 una corrida de dc.py pisó la recompra 4.3 con la de Turso y Novi volvió a no estar excluida).
+DESTINO = {'cue_cuentas': 'clientes.cuenta', 'cue_cuit': 'clientes.cuit', 'cue_marca': 'clientes.marca'}
 # 0.2 (28/11, Nicolás: «empezá a operar de Supabase»): tablas que escribe Loki mismo (no un motor). Se publican en cada corrida
 # para que Supabase tenga el hilo y el conocimiento al día. Con clave primaria se actualiza por clave y se conservan las columnas
 # que agregó otro (por ejemplo vendedor en comercial.cotizacion). La copia del CRM (comercial.*) la hace el PM: no se toca.
@@ -43,7 +44,10 @@ CRED_PC = 'Loki/Supabase-horizon'      # Administrador de credenciales de Window
 
 
 def token_pc():
-    """En la PC el token sale del Administrador de credenciales; en la nube lo pone el proxy (devuelve None)."""
+    """En la PC el token sale del Administrador de credenciales; en la nube lo pone el proxy (devuelve None).
+    0.3.1 (02/12): en GitHub Actions sale del secreto SUPABASE_ACCESS_TOKEN (auditor diario, M5)."""
+    if os.environ.get('SUPABASE_ACCESS_TOKEN'):
+        return os.environ['SUPABASE_ACCESS_TOKEN'].strip()
     if os.name != 'nt':
         return None
     import ctypes, ctypes.wintypes as W
@@ -110,7 +114,7 @@ def cuit11(v):
     return d if len(d) == 11 else None
 
 
-def sql_publicar(tabla, filas, cols_destino, motor, version, hoy, pk=None):
+def sql_publicar(tabla, filas, cols_destino, motor, version, hoy, pk=None, origen='Turso horizon-nicom90'):
     extra = {}
     if 'dueno' in cols_destino:
         extra['dueno'] = 'loki'
@@ -127,7 +131,7 @@ def sql_publicar(tabla, filas, cols_destino, motor, version, hoy, pk=None):
         datos.append(g)
     js = json.dumps(datos, ensure_ascii=False, default=str)
     h = hashlib.sha256(js.encode()).hexdigest()[:16]
-    det = json.dumps({'via': 'rol loki (SET LOCAL ROLE, permisos nota bl)', 'origen': 'Turso horizon-nicom90', 'espejo': VERSION},
+    det = json.dumps({'via': 'rol loki (SET LOCAL ROLE, permisos nota bl)', 'origen': origen, 'espejo': VERSION},
                      ensure_ascii=False)
     if pk:   # 0.2: por clave; las columnas que no vienen de Turso (las agregó otro) no se tocan
         cols = sorted({k for g in datos for k in g})
@@ -186,6 +190,11 @@ def cargar_loki(ruta):
 
 
 def correr(escribir=False, solo=None, loki_ruta=None):
+    # 0.3.1 (02/12): Turso es ARCHIVO desde el 30/11. Una corrida de dc.py el 02/12 11:59 publicó Turso sobre Supabase y pisó
+    # la bitácora (308 filas de Turso borraron las del 28/11 al 02/12), clientes.cuenta, recompra, puntaje y portada.
+    # El espejo ya no escribe: solo compara. Lo que se calcula, se calcula desde el datacenter.
+    if escribir and not os.environ.get('LOKI_ESPEJO_TURSO_OK'):
+        raise SystemExit('FALLA: el espejo Turso → Supabase está cerrado (Turso es archivo desde 30/11). No se escribió nada.')
     L = cargar_loki(loki_ruta)
     db = L.conectar()
     q = lambda s, a=(): [dict(zip(c, f)) for c, f in [db.run([(s, list(a))])[0]]][0] if False else \
@@ -272,6 +281,7 @@ def autotest():
     casos.append(('comparación: distinto', comparar([{'a': 1}], [{'a': 2}], ['a']) == (0, 1, 1)))
     casos.append(('cuit11 de un DNI es nulo', cuit11('16497924') is None))
     casos.append(('limpia_* sin destino', not any(k.startswith('limpia') for k in DESTINO)))
+    casos.append(('recompra, puntaje y portada no se copian de Turso', not {'rec_cliente', 'rec_sku', 'pun_fichas', 'por_dia'} & set(DESTINO)))
     h2, sq = sql_publicar('comercial.cotizacion', [{'id': 'a', 'numero': 'NM1'}], ['id', 'numero', 'vendedor', 'dueno', 'mudado'],
                           'loki', 'v', '2026-11-28', ['id'])
     casos.append(('con clave: actualiza por clave y conserva columnas ajenas', 'ON CONFLICT ("id") DO UPDATE' in sq and '"vendedor"' not in sq

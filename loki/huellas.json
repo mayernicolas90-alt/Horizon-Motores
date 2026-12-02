@@ -181,9 +181,9 @@
    ]
   },
   "espejo.py": {
-   "origen": "nuevo 28/11 · 0.2: también las tablas propias de Loki (hilo, conocimiento, alias), por clave",
-   "huella": "a5b05e0e2cca",
-   "version": "0.3",
+   "origen": "02/12: no escribe nunca desde Turso (pisó el datacenter el 02/12); token por SUPABASE_ACCESS_TOKEN en GitHub; origen como parámetro",
+   "huella": "09ef52b4e66c",
+   "version": "0.3.1",
    "test": [
     "--autotest"
    ]
@@ -197,8 +197,8 @@
    ]
   },
   "desde_supabase.py": {
-   "origen": "30/11: 0.2 lee del datacenter (puntaje y portada); resellado 02/12",
-   "huella": "d6c69d8eaaea",
+   "origen": "02/12: 0.2 con origen «Supabase» en control.registro",
+   "huella": "d44b35b00a76",
    "version": "0.2",
    "test": [
     "--autotest"
