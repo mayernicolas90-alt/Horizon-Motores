@@ -1,4 +1,6 @@
-"""registrar.py 0.2 · 01/12/2026 · registra en el datacenter la cotización que armó el PM (pm.documento) o cotizacion_nm.py.
+"""registrar.py 0.3 · 02/12/2026 · 0.3 (Nicolás 02/12 «Como borrador»): --borrador graba la cotización en estado borrador
+(sin medición cot_entrega: esa se mide cuando sale al cliente).
+registrar.py 0.2 · 01/12/2026 · registra en el datacenter la cotización que armó el PM (pm.documento) o cotizacion_nm.py.
 0.2 (Nicolás 01/12 «Sí, adaptalo»): el PM cotiza, Loki registra. Uso: registrar.py --desde-pm NMxx [--escribir].
 0.1 (Nicolás 01/12: «Sí, armalo»): cotizacion_nm.py cot.json --registrar [--escribir].
 
@@ -18,7 +20,7 @@ Campos opcionales del cot.json para el registro: razon_social, oportunidad_id, m
 """
 import datetime, importlib.util, json, os, pathlib, re, unicodedata
 
-VERSION = 'registrar 0.2 · 2026-12-01'
+VERSION = 'registrar 0.3 · 2026-12-02'
 _RAIZ = pathlib.Path(__file__).resolve().parents[2]
 _LUGARES = (_RAIZ / 'loki', pathlib.Path(os.environ.get('USERPROFILE', '~')) / '.loki')
 
@@ -197,7 +199,7 @@ def escribir(C, E, X):
     sql = ("BEGIN; SET LOCAL ROLE loki; "
            "INSERT INTO comercial.cotizacion (id, numero, oportunidad_id, cuit, cliente, estado, fecha, vence, revision, marca, "
            "familia, cond_pago, cond_iva, tc, neto, iva, total, archivada, notas, actualizado, cuit11) VALUES ("
-           f"{E.lit(cid)}, {E.lit(X['nm'])}, {v(X.get('oportunidad_id'))}, {E.lit(X['cuit'])}, {E.lit(X['cliente'])}, 'enviada', "
+           f"{E.lit(cid)}, {E.lit(X['nm'])}, {v(X.get('oportunidad_id'))}, {E.lit(X['cuit'])}, {E.lit(X['cliente'])}, {E.lit(C.get('_estado') or 'enviada')}, "
            f"'{X['fecha']}', '{vence}', '{vence}', {v(marca0)}, {v(C.get('familia'))}, {v(C.get('condPago'))}, "
            f"{v(C.get('condIva'))}, {C['tc']}, {X['neto']}, {X['iva']}, {X['total']}, 0, {E.lit(nota.strip())}, {ts}, {E.lit(X['cuit11'])}); "
            "INSERT INTO comercial.cotizacion_item (cotizacion_id, n, cuit, codigo, articulo, descripcion, marca, cantidad, precio, "
@@ -212,9 +214,11 @@ def escribir(C, E, X):
                f"ON i.cotizacion_id=c.id WHERE c.id={E.lit(cid)} GROUP BY 1,2,3", solo_lectura=True)
     if not r or abs(r[0]['total'] - X['total']) > 0.01 or r[0]['n'] != len(filas):
         raise SystemExit(f'FALLA: la relectura no coincide: {r}')
-    print(f"grabada · {r[0]['numero']} · {X['cliente']} · USD {r[0]['total']} · {r[0]['n']} ítems · vence {r[0]['vence']} · id {cid}")
+    print(f"grabada ({C.get('_estado') or 'enviada'}) · {r[0]['numero']} · {X['cliente']} · USD {r[0]['total']} · {r[0]['n']} ítems · vence {r[0]['vence']} · id {cid}")
     L = _mod('loki_supa')
     try:
+        if C.get('_estado') == 'borrador':
+            raise SystemExit('borrador: cot_entrega se mide cuando sale al cliente')
         L.medir('cot_entrega', ref=X['nm'], detalle='registrar 0.1', fuente='cotizacion_nm')
     except SystemExit as e:
         print(f'AVISO medición: {e}')
@@ -263,6 +267,9 @@ if __name__ == '__main__':
     a = sys.argv[1:]
     if a == ['--autotest']:
         raise SystemExit(autotest())
-    if len(a) >= 2 and a[0] == '--desde-pm' and set(a[2:]) <= {'--escribir'}:
-        raise SystemExit(registrar(desde_pm(a[1], _mod('espejo')), '--escribir' in a))
-    print('uso: registrar.py --desde-pm NMxx [--escribir] · registrar.py --autotest'); raise SystemExit(2)
+    if len(a) >= 2 and a[0] == '--desde-pm' and set(a[2:]) <= {'--escribir', '--borrador'}:
+        C = desde_pm(a[1], _mod('espejo'))
+        if '--borrador' in a:
+            C['_estado'] = 'borrador'
+        raise SystemExit(registrar(C, '--escribir' in a))
+    print('uso: registrar.py --desde-pm NMxx [--borrador] [--escribir] · registrar.py --autotest'); raise SystemExit(2)

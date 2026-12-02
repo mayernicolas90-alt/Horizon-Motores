@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""crm_desde_datacenter.py 0.1 · 01/12/2026 · el CRM (artifact 5SPm) copia lo que manda el datacenter.
+"""crm_desde_datacenter.py 0.2 · 02/12/2026 · el CRM (artifact 5SPm) copia lo que manda el datacenter.
+
+0.2 (Nicolás 02/12 «Sí, hacelo»): ALTAS. Las fichas (comercial.oportunidad) y cotizaciones (comercial.cotizacion +
+cotizacion_item) que están en el datacenter y no en el CRM se crean en el CRM con la forma de sus documentos (camelCase,
+ítems con IVA «10,5%», historial con la línea del alta). No se dan de alta las archivadas. Auditor de altas: C6 campos
+mínimos (ficha: empresa y etapa; cotización: número, cliente, CUIT, estado, fecha e ítems), C7 totales = suma de ítems
+± 0,01, C8 la ficha de la cotización existe en el CRM o entra en la misma tanda, C9 tope de altas.
 
 Nicolás 01/12: «hacelo y que quede automatizado, todo tiene que apuntar al datacenter». En lo comercial manda comercial.*
 (Supabase, lo escribe Loki): estado, vencimiento, revisión y motivo de pérdida de cada cotización, y último contacto, próxima
@@ -22,7 +28,7 @@ Uso (python -I):
 """
 import datetime as D, glob, hashlib, importlib.util, json, os, sys
 
-VERSION = 'crm_desde_datacenter 0.1 · 2026-12-01'
+VERSION = 'crm_desde_datacenter 0.2 · 2026-12-02'
 AQUI = os.path.dirname(os.path.abspath(__file__))
 MANIFIESTO = os.path.expanduser('~/.cache/loki-publicador/manifiesto.json')
 VOLATIL = {'actualizado', 'generado'}
@@ -35,6 +41,18 @@ MAPA = {
 }
 PROHIBIDOS = {'items', 'total', 'neto', 'ivaTotal', 'tc', 'monto', 'precio', 'historial', 'cuit'}
 TOPE = 200
+TOPE_ALTAS = 25
+# comercial.oportunidad → ficha del CRM (lo que no está acá no se copia)
+OP_CAMPOS = {'empresa': 'empresa', 'etapa': 'etapa', 'tipo': 'tipo', 'zona': 'zona', 'prioridad': 'prioridad', 'monto': 'monto',
+             'contacto': 'contacto', 'telefono': 'telefono', 'email': 'email', 'domicilio': 'domicilio', 'transporte': 'transporte',
+             'cond_iva': 'condIva', 'pago': 'pago', 'tecnologia': 'tecnologia', 'abonados': 'abonados', 'marca_olt': 'marcaOlt',
+             'modelo_olt': 'modeloOlt', 'olt_fh': 'oltFH', 'usa_fh': 'usaFH', 'cliente_horizon': 'clienteHorizon',
+             'productos': 'productos', 'competidor': 'competidor', 'proxima_accion': 'proximaAccion', 'proxima_fecha': 'proximaFecha',
+             'ultimo_contacto': 'ultimoContacto', 'fecha_ganado': 'fechaGanado', 'motivo_perdida': 'motivoPerdida', 'notas': 'notas'}
+COT_CAMPOS = {'numero': 'numero', 'cliente': 'cliente', 'cuit': 'cuit', 'estado': 'estado', 'fecha': 'fecha', 'vence': 'vence',
+              'revision': 'revisionFecha', 'marca': 'marca', 'familia': 'familia', 'cond_pago': 'condPago', 'cond_iva': 'condIva',
+              'tc': 'tc', 'neto': 'neto', 'iva': 'ivaTotal', 'total': 'total', 'notas': 'notas', 'oportunidad_id': 'oportunidadId',
+              'motivo_perdida': 'motivoPerdida'}
 
 
 def canon(x):
@@ -107,6 +125,73 @@ def comparar(crm, dc):
     return cambios, conflictos, sin_par
 
 
+def iva_txt(v):
+    v = float(v or 0)
+    return (f'{v:g}'.replace('.', ',')) + '%'
+
+
+def doc_ficha(r, hoy):
+    d = {c: ('' if vacio(r.get(k)) else r.get(k)) for k, c in OP_CAMPOS.items()}
+    try:
+        extra = json.loads(r.get('extra') or '{}')
+    except ValueError:
+        extra = {}
+    for k, v in (extra if isinstance(extra, dict) else {}).items():
+        if k not in d and k not in ('fuente',):
+            d[k] = v
+    d.update({'cuit': r.get('cuit11') or r.get('cuit') or '', 'noProspectar': int(r.get('no_prospectar') or 0),
+              'fijado': d.get('fijado', 0), 'creado': r.get('creado') or r.get('actualizado'), 'actualizado': r.get('actualizado'),
+              'origen': 'datacenter',
+              'historial': [{'t': r.get('actualizado'), 'txt': f'Alta en el CRM desde el datacenter (comercial.oportunidad, {VERSION}) {hoy}.'}]})
+    return d
+
+
+def doc_cotizacion(r, items, hoy):
+    d = {c: r.get(k) for k, c in COT_CAMPOS.items() if not vacio(r.get(k))}
+    d['items'] = [{'articulo': i.get('articulo') or '', 'cantidad': i.get('cantidad'), 'codigo': i.get('codigo') or '',
+                   'descripcion': i.get('descripcion') or '', 'iva': iva_txt(i.get('iva')), 'marca': i.get('marca') or '',
+                   'neto': i.get('neto'), 'precio': i.get('precio')} for i in sorted(items, key=lambda i: i.get('n') or 0)]
+    d.update({'creado': r.get('actualizado'), 'actualizado': r.get('actualizado'), 'origen': 'datacenter'})
+    return d
+
+
+def altas(crm, supa, hoy):
+    """Fichas y cotizaciones del datacenter que no están en el CRM (sin archivadas) → {(col, id): doc}."""
+    out = {}
+    ya = {(c, i) for c, i in crm}
+    for r in supa("SELECT * FROM comercial.oportunidad WHERE coalesce(archivada,0)=0"):
+        if ('oportunidades', r['id']) not in ya:
+            out[('oportunidades', r['id'])] = doc_ficha(r, hoy)
+    cots = [r for r in supa("SELECT * FROM comercial.cotizacion WHERE coalesce(archivada,0)=0") if ('cotizaciones', r['id']) not in ya]
+    if cots:
+        ids = ', '.join("'" + r['id'].replace("'", "''") + "'" for r in cots)
+        its = supa(f"SELECT * FROM comercial.cotizacion_item WHERE cotizacion_id IN ({ids})")
+        for r in cots:
+            out[('cotizaciones', r['id'])] = doc_cotizacion(r, [i for i in its if i['cotizacion_id'] == r['id']], hoy)
+    return out
+
+
+def auditar_altas(crm, nuevos):
+    fallas = []
+    fichas = {i for c, i in crm if c == 'oportunidades'} | {i for c, i in nuevos if c == 'oportunidades'}
+    for (col, did), d in nuevos.items():
+        if col == 'oportunidades':
+            if vacio(d.get('empresa')) or vacio(d.get('etapa')):
+                fallas.append(f'C6 {col}/{did}: falta empresa o etapa')
+            continue
+        if any(vacio(d.get(k)) for k in ('numero', 'cliente', 'cuit', 'estado', 'fecha')) or not d.get('items'):
+            fallas.append(f'C6 {col}/{did}: faltan número, cliente, CUIT, estado, fecha o ítems')
+            continue
+        neto = round(sum(float(i['neto'] or 0) for i in d['items']), 2)
+        if abs(neto - float(d.get('neto') or 0)) > 0.01 or abs(float(d.get('neto') or 0) + float(d.get('ivaTotal') or 0) - float(d.get('total') or 0)) > 0.01:
+            fallas.append(f'C7 {col}/{did}: neto {d.get("neto")} / ítems {neto} / total {d.get("total")} no cierran')
+        if d.get('oportunidadId') and d['oportunidadId'] not in fichas:
+            fallas.append(f'C8 {col}/{did}: la ficha {d["oportunidadId"]} no está en el CRM ni entra en esta tanda')
+    if len(nuevos) > TOPE_ALTAS:
+        fallas.append(f'C9: {len(nuevos)} altas (tope {TOPE_ALTAS}): revisar antes de publicar')
+    return fallas
+
+
 def auditar(crm, cambios):
     """C1 solo campos del mapa · C2 nada prohibido · C3 nada se vacía · C4 tope · C5 el resto del documento igual."""
     fallas = []
@@ -133,6 +218,11 @@ def preparar(dir_crm, salida, supa, versiones=None, manifiesto=MANIFIESTO):
         print('FALLA: no encontré el CRM exportado en', dir_crm); return 1
     cambios, conflictos, sin_par = comparar(crm, leer_dc(supa))
     estado, fallas = auditar(crm, cambios)
+    nuevos = altas(crm, supa, D.date.today().isoformat())
+    fallas += auditar_altas(crm, nuevos)
+    estado = 'FALLA' if fallas else 'PASA'
+    for k, d in nuevos.items():
+        cambios[k] = (d, {'alta': (None, d.get('numero') or d.get('empresa'))})
     vers = json.load(open(versiones, encoding='utf-8')) if versiones else {}
     lista, writes = [], []
     for (col, did), (nuevo, dif) in sorted(cambios.items()):
@@ -142,7 +232,7 @@ def preparar(dir_crm, salida, supa, versiones=None, manifiesto=MANIFIESTO):
         lista.append({'collection': col, 'doc_id': did, 'file_path': p, 'sha': huella(nuevo),
                       'campos': {k: [a, b] for k, (a, b) in dif.items()}})
         w = {'op': 'set', 'collection': col, 'doc_id': did, 'file_path': p}
-        if f'{col}/{did}' in vers:
+        if (col, did) not in nuevos and f'{col}/{did}' in vers:
             w['if_version'] = vers[f'{col}/{did}']
         writes.append(w)
     lotes = [writes[i:i + 50] for i in range(0, len(writes), 50)]
@@ -157,11 +247,12 @@ def preparar(dir_crm, salida, supa, versiones=None, manifiesto=MANIFIESTO):
         json.dump(man, open(manifiesto, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     for c in lista:
         print(f"  {c['collection']}/{c['doc_id']}: " + ' · '.join(f'{k} {a!r}→{b!r}' for k, (a, b) in c['campos'].items()))
-    nuevos = [c for c in conflictos if c['tipo'] == 'crm_mas_nuevo']
-    for c in nuevos:
+    mas_nuevos = [c for c in conflictos if c['tipo'] == 'crm_mas_nuevo']
+    for c in mas_nuevos:
         print(f"  CONFLICTO {c['coleccion']}/{c['id']}: el CRM es más nuevo ({c['crm_actualizado'][:10]}) · {list(c['campos'])}")
-    print(f"CRM ← datacenter: {len(crm)} documentos del CRM · {len(lista)} a actualizar · {len(nuevos)} conflictos (CRM más nuevo) · "
-          f"{len(conflictos) - len(nuevos)} diferencias sin cambio en el datacenter (no se copian) · "
+    print(f"CRM ← datacenter: {len(crm)} documentos del CRM · {len(lista) - len(nuevos)} a actualizar · {len(nuevos)} altas · "
+          f"{len(mas_nuevos)} conflictos (CRM más nuevo) · "
+          f"{len(conflictos) - len(mas_nuevos)} diferencias sin cambio en el datacenter (no se copian) · "
           f"{sin_par} sin par en el datacenter · auditor {estado}" + (f" ({'; '.join(fallas)})" if fallas else '')
           + (f" · {len(lotes)} lote(s) en {os.path.join(salida, 'lotes.json')}" if lista else ''))
     return 0 if estado == 'PASA' else 1
@@ -198,10 +289,13 @@ def autotest():
     dc = {'comercial.cotizacion': [
               {'id': 'q1', 'actualizado': '2026-12-01T13:00:00Z', 'estado': 'rechazada', 'vence': '2026-12-01', 'revision': '2026-12-03', 'motivo_perdida': 'Precio'},
               {'id': 'q2', 'actualizado': '2026-12-01T13:00:00Z', 'estado': 'rechazada', 'vence': None, 'revision': None, 'motivo_perdida': None},
-              {'id': 'q3', 'actualizado': '2026-12-01T13:00:00Z', 'estado': 'aceptada', 'vence': None, 'revision': None, 'motivo_perdida': ''}],
+              {'id': 'q3', 'actualizado': '2026-12-01T13:00:00Z', 'estado': 'aceptada', 'vence': None, 'revision': None, 'motivo_perdida': ''},
+              {'id': 'q9', 'numero': 'NM9', 'cliente': 'Nueva', 'cuit': '20-1', 'estado': 'borrador', 'fecha': '2026-12-02', 'neto': 100,
+               'iva': 10.5, 'total': 110.5, 'oportunidad_id': 'o9', 'actualizado': '2026-12-02T10:00:00Z'}],
+          'comercial.cotizacion_item': [{'cotizacion_id': 'q9', 'n': 0, 'articulo': 'Cable', 'cantidad': 100, 'precio': 1, 'iva': 10.5, 'neto': 100}],
           'comercial.oportunidad': [{'id': 'o1', 'actualizado': '2026-12-01', 'ultimo_contacto': '2026-12-01', 'proxima_fecha': '2026-12-08', 'proxima_accion': None},
-                                    {'id': 'o9', 'actualizado': '2026-12-01', 'ultimo_contacto': '2026-12-01', 'proxima_fecha': None, 'proxima_accion': None}]}
-    supa = lambda sql: dc[sql.split(' FROM ')[1].strip()]
+                                    {'id': 'o9', 'empresa': 'Nueva', 'etapa': 'calificado', 'cuit11': '201', 'actualizado': '2026-12-01', 'ultimo_contacto': '2026-12-01', 'proxima_fecha': None, 'proxima_accion': None}]}
+    supa = lambda sql: dc[sql.split(' FROM ')[1].split(' WHERE')[0].strip()]
     r = preparar(crm_dir, sal, supa, manifiesto=man)
     m = json.load(open(man))
     cam = {(c['collection'], c['doc_id']): c for c in m['cambios']}
@@ -215,9 +309,8 @@ def autotest():
         guardia = G.decidir(ev, man)[0] == 0
     except Exception as e:
         print('  (guardia no disponible:', e, ')'); guardia = False
-    for (c, i), v in docs.items():      # verificar: CRM releído = lo escrito
-        if (c, i) in cam:
-            json.dump(json.load(open(cam[(c, i)]['file_path'])), open(os.path.join(crm_dir, c, i + '.json'), 'w'))
+    for (c, i) in cam:                  # verificar: CRM releído = lo escrito (cambios y altas)
+        json.dump(json.load(open(cam[(c, i)]['file_path'])), open(os.path.join(crm_dir, c, i + '.json'), 'w'))
     casos = [('auditor PASA y manifiesto escrito', r == 0 and m['auditor'] == 'PASA'),
              ('cotización: estado, revisión y motivo del datacenter', q1['estado'] == 'rechazada' and q1['revisionFecha'] == '2026-12-03' and q1['motivoPerdida'] == 'Precio'),
              ('no toca ítems ni total', q1['items'] == [1] and q1['total'] == 10),
@@ -226,6 +319,11 @@ def autotest():
              ('ficha: próxima fecha y último contacto', ('oportunidades', 'o1') in cam and set(cam[('oportunidades', 'o1')]['campos']) == {'proximaFecha', 'ultimoContacto'}),
              ('auditor frena un cambio fuera del mapa', auditar({('cotizaciones', 'x'): {'total': 1}}, {('cotizaciones', 'x'): ({'total': 2}, {})})[0] == 'FALLA'),
              ('la guardia G02 deja pasar el lote del manifiesto', guardia),
+             ('alta de ficha nueva con historial', ('oportunidades', 'o9') in cam and bool(json.load(open(cam[('oportunidades', 'o9')]['file_path']))['historial'])),
+             ('alta de cotización con ítems e IVA «10,5%»', ('cotizaciones', 'q9') in cam and json.load(open(cam[('cotizaciones', 'q9')]['file_path']))['items'][0]['iva'] == '10,5%'),
+             ('alta sin if_version', all('if_version' not in w for l in lotes for w in l if w['doc_id'] in ('o9', 'q9'))),
+             ('C7 frena totales que no cierran', any(f.startswith('C7') for f in auditar_altas({}, {('cotizaciones', 'x'): {'numero': 'N', 'cliente': 'c', 'cuit': '1', 'estado': 'e', 'fecha': 'f', 'neto': 5, 'ivaTotal': 0, 'total': 5, 'items': [{'neto': 4}]}}))),
+             ('C8 frena cotización sin ficha', any(f.startswith('C8') for f in auditar_altas({}, {('cotizaciones', 'x'): {'numero': 'N', 'cliente': 'c', 'cuit': '1', 'estado': 'e', 'fecha': 'f', 'neto': 4, 'ivaTotal': 0, 'total': 4, 'items': [{'neto': 4}], 'oportunidadId': 'zz'}}))),
              ('verificar da PASA con el CRM releído', verificar(crm_dir, sal) == 0)]
     for n, v in casos:
         print(('  OK    ' if v else '  FALLA ') + n)
