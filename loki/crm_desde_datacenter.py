@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """crm_desde_datacenter.py 0.2 · 02/12/2026 · el CRM (artifact 5SPm) copia lo que manda el datacenter.
 
+0.3 (Nicolás 02/12 «hacelo»): también copia fecha_ganada → fechaGanada (sin ella la página no muestra la venta ganada:
+NM66 Fibernext quedó aceptada sin fecha de ganada).
 0.2 (Nicolás 02/12 «Sí, hacelo»): ALTAS. Las fichas (comercial.oportunidad) y cotizaciones (comercial.cotizacion +
 cotizacion_item) que están en el datacenter y no en el CRM se crean en el CRM con la forma de sus documentos (camelCase,
 ítems con IVA «10,5%», historial con la línea del alta). No se dan de alta las archivadas. Auditor de altas: C6 campos
@@ -28,14 +30,14 @@ Uso (python -I):
 """
 import datetime as D, glob, hashlib, importlib.util, json, os, sys
 
-VERSION = 'crm_desde_datacenter 0.2 · 2026-12-02'
+VERSION = 'crm_desde_datacenter 0.3 · 2026-12-02'
 AQUI = os.path.dirname(os.path.abspath(__file__))
 MANIFIESTO = os.path.expanduser('~/.cache/loki-publicador/manifiesto.json')
 VOLATIL = {'actualizado', 'generado'}
 # colección del CRM → (tabla del datacenter, {campo datacenter: campo CRM})
 MAPA = {
     'cotizaciones': ('comercial.cotizacion', {'estado': 'estado', 'vence': 'vence', 'revision': 'revisionFecha',
-                                              'motivo_perdida': 'motivoPerdida'}),
+                                              'motivo_perdida': 'motivoPerdida', 'fecha_ganada': 'fechaGanada'}),
     'oportunidades': ('comercial.oportunidad', {'ultimo_contacto': 'ultimoContacto', 'proxima_fecha': 'proximaFecha',
                                                 'proxima_accion': 'proximaAccion'}),
 }
@@ -148,6 +150,8 @@ def doc_ficha(r, hoy):
 
 def doc_cotizacion(r, items, hoy):
     d = {c: r.get(k) for k, c in COT_CAMPOS.items() if not vacio(r.get(k))}
+    if r.get('estado') == 'aceptada' and not vacio(r.get('fecha_ganada')):
+        d['fechaGanada'] = r['fecha_ganada']
     d['items'] = [{'articulo': i.get('articulo') or '', 'cantidad': i.get('cantidad'), 'codigo': i.get('codigo') or '',
                    'descripcion': i.get('descripcion') or '', 'iva': iva_txt(i.get('iva')), 'marca': i.get('marca') or '',
                    'neto': i.get('neto'), 'precio': i.get('precio')} for i in sorted(items, key=lambda i: i.get('n') or 0)]
@@ -324,6 +328,8 @@ def autotest():
              ('alta sin if_version', all('if_version' not in w for l in lotes for w in l if w['doc_id'] in ('o9', 'q9'))),
              ('C7 frena totales que no cierran', any(f.startswith('C7') for f in auditar_altas({}, {('cotizaciones', 'x'): {'numero': 'N', 'cliente': 'c', 'cuit': '1', 'estado': 'e', 'fecha': 'f', 'neto': 5, 'ivaTotal': 0, 'total': 5, 'items': [{'neto': 4}]}}))),
              ('C8 frena cotización sin ficha', any(f.startswith('C8') for f in auditar_altas({}, {('cotizaciones', 'x'): {'numero': 'N', 'cliente': 'c', 'cuit': '1', 'estado': 'e', 'fecha': 'f', 'neto': 4, 'ivaTotal': 0, 'total': 4, 'items': [{'neto': 4}], 'oportunidadId': 'zz'}}))),
+             ('0.3: la fecha de ganada pasa al CRM', 'fechaGanada' in MAPA['cotizaciones'][1].values()
+              and doc_cotizacion({'estado': 'aceptada', 'fecha_ganada': '2026-12-02', 'numero': 'NM1'}, [], 'h').get('fechaGanada') == '2026-12-02'),
              ('verificar da PASA con el CRM releído', verificar(crm_dir, sal) == 0)]
     for n, v in casos:
         print(('  OK    ' if v else '  FALLA ') + n)
