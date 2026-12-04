@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""recompra.py 4.0 · motor Recompra del datacenter (24/11/2026, DEC-1124a/b). Solo biblioteca estándar.
+"""recompra.py 4.4 · motor Recompra del datacenter (24/11/2026, DEC-1124a/b). Solo biblioteca estándar.
+4.4 (04/12, nota fy): ventas solo de Horizon, y de SUR TECHNOLOGY desde el 27/11 (empresa_fin.py).
 
 Recompra por cliente (CUIT) + SKU sobre las compras limpias del motor Limpieza (limpia_renglones + limpia_comprobantes).
 Las reglas de negocio son las de la v3.1 (09-13/11), que leía el R10 crudo y neteaba las notas de crédito por su cuenta:
@@ -29,7 +30,7 @@ Uso (python3 -I): recompra.py --contrato · recompra.py --autotest
 """
 import datetime as D, importlib.util, json, os, re, statistics, sys
 
-VERSION = 'recompra 4.3 · 2026-12-02'
+VERSION = 'recompra 4.4 · 2026-12-04'
 AQUI = os.path.dirname(os.path.abspath(__file__))
 NOPROS = ['pogliotti', 'itsa', 'amma', 'mutual mercantil', 'obercom', 'wiltel', 'gigared', 'astesano', 'generaci', 'itc comunic',
           'ax internet', 'fibrazo', 'tv music', 'support internet', 'itelsa', 'comworks',
@@ -236,9 +237,17 @@ def _espejo():
     return m
 
 
+def _regla():
+    """empresa_fin.py (regla única: Horizon + SUR desde el 27/11), al lado de este script."""
+    sp = importlib.util.spec_from_file_location('empresa_fin', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'empresa_fin.py'))
+    m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+    return m
+
+
 def leer_supa(E):
     q = lambda sql: E.supa(sql, solo_lectura=True)
-    ventas = q("SELECT empresa, doc, fecha, cliente, cuit, producto, cantidad, marca, familia, subfamilia FROM biblioteca.ventas")
+    ventas = q("SELECT empresa, doc, fecha, cliente, cuit, producto, cantidad, marca, familia, subfamilia FROM biblioteca.ventas WHERE "
+               + _regla().sql())   # solo Horizon (+ SUR desde el 27/11)
     vinc = {(r['empresa'], r['nc_doc']): r['factura_doc'] for r in q("SELECT empresa, nc_doc, factura_doc FROM limpieza_pm.fin_vinculo_nc WHERE estado='firme'")}
     excl = {r['c'] for r in q("SELECT cuit11 c FROM clientes.cuenta WHERE trabajar=0 AND cuit11 IS NOT NULL UNION "
                               "SELECT cuit11 FROM comercial.oportunidad WHERE (no_prospectar=1 OR otro_vendedor=1) AND cuit11 IS NOT NULL")}
