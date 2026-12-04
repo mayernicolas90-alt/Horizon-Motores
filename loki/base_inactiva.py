@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""base_inactiva.py 0.1 · 02/12/2026 · segmentos de la base inactiva (A2) y partidas de la rueda (B2). Nicolás 02/12 «Sí, hacelo».
+"""base_inactiva.py 0.2 · 04/12/2026 · segmentos de la base inactiva (A2) y partidas de la rueda (B2). Nicolás 02/12 «Sí, hacelo».
+0.2 (04/12, nota fy): ex-cliente y última OLT solo con ventas de Horizon, y de SUR desde el 27/11 (empresa_fin.py).
 
 Plan dw (01/12, prioridad de Nicolás: mover la base que no está activa), con lo acordado con el PM en dy/eb:
   segmentar → motores.base_segmento (una fila por ficha inactiva, foto del día)
@@ -18,7 +19,7 @@ Uso (python -I): base_inactiva.py segmentar [--escribir] · base_inactiva.py par
 """
 import datetime as D, importlib.util, json, os, re, sys
 
-VERSION = 'base_inactiva 0.1 · 2026-12-02'
+VERSION = 'base_inactiva 0.2 · 2026-12-04'
 ETAPAS = ('prospecto', 'contactado', 'calificado', 'pausa', 'perdido')
 CORTE = '2026-11-01'
 RESULTADOS = ('pendiente', 'respondio', 'sin_respuesta', 'no_corresponde')
@@ -117,15 +118,23 @@ def val(L, v):
     return 'NULL' if v is None else ('true' if v is True else 'false' if v is False else str(v) if isinstance(v, int) else L(str(v)))
 
 
+def _regla():
+    """empresa_fin.py (regla única: Horizon + SUR desde el 27/11), al lado de este script."""
+    sp = importlib.util.spec_from_file_location('empresa_fin', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'empresa_fin.py'))
+    m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+    return m
+
+
 def correr_segmentar(escribir=False):
     E = _espejo()
     q = lambda s: E.supa(s, solo_lectura=True)
     hoy = D.date.today()
     fichas = q("SELECT id, cuit, cuit11, empresa, etapa, telefono, email, ultimo_contacto, archivada, no_prospectar, otro_vendedor, "
                "olt_fh, marca_olt, tecnologia FROM comercial.oportunidad")
-    ventas = {c11(r['cuit']) for r in q("SELECT DISTINCT cuit FROM biblioteca.ventas")} - {None}
+    rh = _regla().sql()   # solo Horizon (+ SUR desde el 27/11)
+    ventas = {c11(r['cuit']) for r in q("SELECT DISTINCT cuit FROM biblioteca.ventas WHERE " + rh)} - {None}
     olt = {}
-    for r in q("SELECT cuit, fecha, marca FROM biblioteca.ventas WHERE subfamilia ILIKE 'OLT%' AND coalesce(marca,'') <> '' ORDER BY fecha"):
+    for r in q("SELECT cuit, fecha, marca FROM biblioteca.ventas WHERE subfamilia ILIKE 'OLT%' AND coalesce(marca,'') <> '' AND " + rh + " ORDER BY fecha"):
         olt[c11(r['cuit'])] = ('Huawei' if r['marca'] == 'HW' else r['marca'], r['fecha'][:10])
     sf = {}
     for r in q("SELECT crm_id, cuit11, orden FROM motores.stockfish_valor WHERE orden IS NOT NULL AND foto=(SELECT max(foto) FROM motores.stockfish_valor WHERE orden IS NOT NULL)"):
@@ -145,7 +154,7 @@ def correr_segmentar(escribir=False):
     E.supa(f"BEGIN; SET LOCAL ROLE loki; DELETE FROM motores.base_segmento WHERE fecha='{hoy}'; "
            f"INSERT INTO motores.base_segmento (fecha, {', '.join(cols)}, version) VALUES {vals}; "
            "INSERT INTO control.registro (cuando, agente, tabla, operacion, fila_id, motor, version, filas, detalle) VALUES "
-           f"(now(), 'loki', 'motores.base_segmento', 'insert', '{hoy}', 'base_inactiva', '0.1', {len(filas)}, {L(json.dumps({'por_segmento': por, 'origen': 'Supabase'}))}::jsonb); COMMIT;",
+           f"(now(), 'loki', 'motores.base_segmento', 'insert', '{hoy}', 'base_inactiva', '0.2', {len(filas)}, {L(json.dumps({'por_segmento': por, 'origen': 'Supabase'}))}::jsonb); COMMIT;",
            solo_lectura=False)
     r = q(f"SELECT count(*) n FROM motores.base_segmento WHERE fecha='{hoy}'")[0]
     ok = int(r['n']) == len(filas)
@@ -169,7 +178,7 @@ def correr_partidas(fecha=None, escribir=False):
                          f"'pendiente', 'motores.seguimiento {fecha} (rueda hecha)', {L(VERSION)})" for r in hechas)
         E.supa("BEGIN; SET LOCAL ROLE loki; INSERT INTO motores.partida (fecha, crm_id, cuit11, empresa, segmento, resultado, fuente, version) "
                f"VALUES {vals} ON CONFLICT (fecha, crm_id) DO NOTHING; INSERT INTO control.registro (cuando, agente, tabla, operacion, fila_id, "
-               f"motor, version, filas, detalle) VALUES (now(), 'loki', 'motores.partida', 'insert', '{fecha}', 'base_inactiva', '0.1', {len(hechas)}, "
+               f"motor, version, filas, detalle) VALUES (now(), 'loki', 'motores.partida', 'insert', '{fecha}', 'base_inactiva', '0.2', {len(hechas)}, "
                "'{\"origen\": \"Supabase (motores.seguimiento)\"}'::jsonb); COMMIT;", solo_lectura=False)
     n = int(q(f"SELECT count(*) n FROM motores.partida WHERE fecha='{fecha}'")[0]['n'])
     print(f"partidas {fecha}: {n} · toques de la rueda {len(hechas)} · {'PASA' if n == len(hechas) else 'FALLA'}")

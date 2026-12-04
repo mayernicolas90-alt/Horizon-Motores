@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""pedidos_nm.py 0.1 · 02/12/2026 · cruza cada cotización NM con su pedido de venta de Finnegans (pedido del PM eh, Nicolás «Sí, arrancá»).
+"""pedidos_nm.py 0.2 · 04/12/2026 · cruza cada cotización NM con su pedido de venta de Finnegans (pedido del PM eh, Nicolás «Sí, arrancá»).
+0.2 (04/12, nota fy): suma los pedidos de SUR TECHNOLOGY desde el 27/11 (finnegans.r54_pedido_sur, doc «SUR PEDVTA - N»).
 
 Fuente de pedidos: biblioteca.pedidos (Finnegans «Pedido de Venta», la que mantiene el PM; cabecera: cliente, fecha, bruto,
 total). No trae CUIT ni producto: el CUIT sale del nombre EXACTO del cliente en biblioteca.ventas (mismo Finnegans, mismo
@@ -14,7 +15,7 @@ Uso (python -I): pedidos_nm.py [--escribir] · pedidos_nm.py --ddl · pedidos_nm
 """
 import datetime as D, importlib.util, json, os, re, sys
 
-VERSION = 'pedidos_nm 0.1 · 2026-12-02'
+VERSION = 'pedidos_nm 0.2 · 2026-12-04'
 DDL = """BEGIN;
 ALTER TABLE comercial.cotizacion ADD COLUMN IF NOT EXISTS pedido_doc text, ADD COLUMN IF NOT EXISTS pedido_fecha text,
   ADD COLUMN IF NOT EXISTS pedido_bruto double precision, ADD COLUMN IF NOT EXISTS pedido_cruce text;
@@ -73,11 +74,22 @@ def _espejo():
     return m
 
 
+def _regla():
+    """empresa_fin.py (regla única: Horizon + SUR desde el 27/11), al lado de este script."""
+    sp = importlib.util.spec_from_file_location('empresa_fin', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'empresa_fin.py'))
+    m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+    return m
+
+
 def correr(escribir=False):
     E = _espejo()
     q = lambda s: E.supa(s, solo_lectura=True)
     n2c = {r['cliente'].strip().lower(): c11(r['cuit']) for r in q("SELECT cliente, cuit FROM biblioteca.ventas GROUP BY 1, 2")}
     peds = q('SELECT "Doc-nro int" doc, "Fecha" f, "Cliente" c, "Bruto" b, "Moneda" m FROM biblioteca.pedidos')
+    corte = _regla().CORTE_SUR   # desde el 27/11 los pedidos salen por SUR TECHNOLOGY (finnegans.r54_pedido_sur)
+    peds += [dict(r, doc='SUR PEDVTA - ' + str(int(r['nro']))) for r in q(
+        'SELECT "Nro comp" nro, "Fecha" f, "Cliente" c, "Bruto" b, "Moneda" m FROM finnegans.r54_pedido_sur '
+        f"WHERE \"Fecha\" >= '{corte}' AND coalesce(\"Estado\", '') <> 'Anulada'")]
     for p in peds:
         p['cuit'] = n2c.get((p['c'] or '').strip().lower())
     cots = q("SELECT id, numero, cliente, cuit11, fecha, neto, estado FROM comercial.cotizacion WHERE coalesce(archivada,0)=0 AND numero IS NOT NULL")
@@ -96,8 +108,8 @@ def correr(escribir=False):
                    f"pedido_cruce={L('CUIT + importe + fecha (' + VERSION + ')')} WHERE id={L(c['id'])};" for c, (p, _) in con)
     E.supa('BEGIN; SET LOCAL ROLE loki; UPDATE comercial.cotizacion SET pedido_doc=NULL, pedido_fecha=NULL, pedido_bruto=NULL, pedido_cruce=NULL '
            "WHERE pedido_cruce IS NOT NULL; " + ups + " INSERT INTO control.registro (cuando, agente, tabla, operacion, fila_id, motor, version, filas, detalle) "
-           f"VALUES (now(), 'loki', 'comercial.cotizacion', 'update', NULL, 'pedidos_nm', '0.1', {len(con)}, "
-           f"{L(json.dumps({'fuente': 'biblioteca.pedidos + biblioteca.ventas (nombre → CUIT)', 'con_pedido': len(con)}))}::jsonb); COMMIT;", solo_lectura=False)
+           f"VALUES (now(), 'loki', 'comercial.cotizacion', 'update', NULL, 'pedidos_nm', '0.2', {len(con)}, "
+           f"{L(json.dumps({'fuente': 'biblioteca.pedidos + finnegans.r54_pedido_sur (desde el 27/11) + biblioteca.ventas (nombre → CUIT)', 'con_pedido': len(con)}))}::jsonb); COMMIT;", solo_lectura=False)
     n = q("SELECT count(*) n FROM comercial.cotizacion WHERE pedido_doc IS NOT NULL")[0]['n']
     inf = q("SELECT pedido_doc FROM comercial.cotizacion WHERE numero='NM59'")
     ok = int(n) == len(con) and (not inf or inf[0]['pedido_doc'] is None)

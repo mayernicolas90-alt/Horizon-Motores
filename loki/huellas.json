@@ -1,5 +1,5 @@
 {
- "sellado": "2026-12-02",
+ "sellado": "2026-12-04",
  "regla": "Los scripts se mudan, no se reescriben: cada archivo tiene la misma huella (sha256, 12 caracteres) que en la tabla scripts de la base de Loki. Un cambio va de a uno, con comparación antes/después y el «hacelo» de Nicolás, y actualiza su huella en el mismo commit.",
  "scripts": {
   "loki_sql.py": {
@@ -27,9 +27,9 @@
    ]
   },
   "recompra.py": {
-   "origen": "02/12: 4.3 desde el datacenter (biblioteca.ventas, exclusiones por CUIT de una fuente, P2 y P3 del PM)",
-   "huella": "50fee3e57b49",
-   "version": "4.3",
+   "origen": "04/12: 4.4 ventas con la regla de empresa (Horizon + SUR desde 27/11, nota fy del PM)",
+   "huella": "a58ced7f8b07",
+   "version": "4.4",
    "test": [
     "--autotest"
    ]
@@ -209,6 +209,22 @@
    "version": "1.0",
    "test": [],
    "origen": "30/11: bases de eventos (CAPPI, Nplay) a clientes.evento_asistente"
+  },
+  "empresa_fin.py": {
+   "origen": "04/12: 0.1 regla de empresa (nota fy del PM, «hacelo» de Nicolás)",
+   "huella": "177d37f9a7b5",
+   "version": "0.1",
+   "test": [
+    "--autotest"
+   ]
+  },
+  "finnegans_sur.py": {
+   "origen": "04/12: 0.1 carga r54_pedido_sur y r55_factura_sur (nota fy del PM)",
+   "huella": "e339947d8b2b",
+   "version": "0.1",
+   "test": [
+    "--autotest"
+   ]
   }
  }
 }

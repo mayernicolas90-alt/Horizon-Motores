@@ -51,6 +51,11 @@ MOTORES = {
                            'Carga seguimientoFoto/<fecha> del CRM en motores.seguimiento.', 'en GitHub'),
     'sincronizar_loki': ('Sincronizar .loki con el repo', 'loki/sincronizar_loki.py', 'La PC corre lo mismo que el repo.', 'en GitHub'),
     'catalogo_motores': ('Catálogo de motores', 'loki/catalogo_motores.py', 'Este catálogo: archivo, commit y huella de cada motor.', 'en GitHub'),
+    'empresa_fin': ('Regla de empresa (Horizon + SUR desde 27/11)', 'loki/empresa_fin.py',
+                    'Qué comprobante de Finnegans es venta de Horizon: HORIZON TRADING siempre, SUR TECHNOLOGY desde 2026-11-27, '
+                    'PRESUPUESTO nunca. Misma regla que horizon-db/empresa_fin.py del PM (nota fy).', 'en GitHub'),
+    'finnegans_sur': ('Carga de reportes de SUR', 'loki/finnegans_sur.py',
+                      'Crea y carga finnegans.r54_pedido_sur y r55_factura_sur desde pm.archivo (cabeceras de SUR TECHNOLOGY).', 'en GitHub'),
 }
 FUERA = {'conciliador', 'sales_engine', 'posventa'}   # no viven en este repo: se informan, no se pisan
 

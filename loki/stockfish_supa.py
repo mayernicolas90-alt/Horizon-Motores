@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""stockfish_supa.py 0.1 · 01/12/2026 · Stockfish VALOR sobre el datacenter (Nicolás 01/12: «armen el motor»).
+"""stockfish_supa.py 0.2 · 04/12/2026 · Stockfish VALOR sobre el datacenter (Nicolás 01/12: «armen el motor»).
+0.2 (04/12, nota fy): ventas solo de Horizon, y de SUR TECHNOLOGY desde el 27/11 (empresa_fin.py).
 
 Misma regla que el Stockfish auditor 2.6 del CRM (valor_cuentas, código en conocimiento.documento 'stockfish_auditor_2.6'):
 el número es el VALOR de la cuenta, no la chance de cerrar. Cinco componentes, cada uno = percentil dentro de las cuentas
@@ -22,7 +23,7 @@ Uso:
 """
 import collections, datetime, importlib.util, json, os, re, sys
 
-VERSION = '0.1'
+VERSION = '0.2'
 REGLA = '2.6'
 PESOS = {'compras24': 40, 'recencia': 20, 'frecuencia': 15, 'amplitud': 10, 'abierta': 15}
 VENTANA = 730
@@ -141,8 +142,16 @@ def _espejo():
     return m
 
 
+def _regla():
+    """empresa_fin.py (regla única: Horizon + SUR desde el 27/11), al lado de este script."""
+    sp = importlib.util.spec_from_file_location('empresa_fin', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'empresa_fin.py'))
+    m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+    return m
+
+
 def leer(E):
-    ventas = E.supa('SELECT fecha, cuit, doc, importe, moneda, cotizacion_tc, familia, marca FROM biblioteca.ventas', solo_lectura=True)
+    ventas = E.supa('SELECT fecha, cuit, doc, importe, moneda, cotizacion_tc, familia, marca FROM biblioteca.ventas WHERE '
+                    + _regla().sql(), solo_lectura=True)   # solo Horizon (+ SUR desde el 27/11)
     fichas = {}
     for o in E.supa('SELECT id, archivada, no_prospectar, otro_vendedor FROM comercial.oportunidad', solo_lectura=True):
         fichas[o['id']] = sorted(n for n, c in (('archivada', 'archivada'), ('noProspectar', 'no_prospectar'),
