@@ -6,12 +6,19 @@ estaba solo en la página del CRM. Regla: ningún motor de Loki sin archivo en e
 
   actualizar [--escribir]   recorre el repo, arma archivo / versión / commit / sha256 de cada motor de MOTORES y lo deja en
                             conocimiento.motor (columnas archivo, commit, sha256, verificado). En seco muestra qué cambia.
-  verificar                 control: la huella del catálogo = la del archivo del repo, y ningún motor de Loki sin archivo → PASA
+  verificar                 control: la huella del catálogo = la del archivo del repo, y ningún motor de Loki sin archivo → PASA.
+                            0.2: las filas con dueno='pm' no se comparan con este repo (viven en Motores-Horizon): solo se
+                            controla que tengan archivo y huella.
+  cargar-pm DOC [--fusionado COMMIT] [--escribir]
+                            0.2 (04/12, conciliación de motores, notas ft y fu del PM): copia el inventario del PM
+                            (pm.documento trabajo/DOC) a conocimiento.motor con dueno='pm'. --fusionado: las filas
+                            «PR … sin fusionar» pasan a ese commit y estado «en GitHub». Control: filas pm = documento
+                            y sha256 igual al del documento.
   --autotest
 """
 import datetime as D, hashlib, importlib.util, json, os, re, subprocess, sys
 
-VERSION = 'catalogo_motores 0.1 · 2026-12-01'
+VERSION = 'catalogo_motores 0.2 · 2026-12-04'
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # id del catálogo → (nombre, archivo en el repo, qué hace, estado)   (archivo None = no vive en este repo: se informa)
 MOTORES = {
@@ -131,8 +138,12 @@ def actualizar(escribir=False):
 
 def verificar(E=None):
     E = E or _espejo()
-    cat = {r['id']: r for r in E.supa('SELECT id, archivo, sha256, estado FROM conocimiento.motor', solo_lectura=True)}
+    todo = {r['id']: r for r in E.supa('SELECT id, archivo, sha256, estado, dueno FROM conocimiento.motor', solo_lectura=True)}
+    cat, pm = separar(todo)
     mal = []
+    for mid, r in pm.items():
+        if not r.get('archivo') or not r.get('sha256'):
+            mal.append(f'{mid} (pm): sin archivo o huella')
     for mid, r in cat.items():
         if mid in FUERA:
             continue
@@ -144,8 +155,70 @@ def verificar(E=None):
         elif sha(p) != r['sha256']:
             mal.append(f"{mid}: el archivo cambió y el catálogo no (correr actualizar)")
     print(f"verificar catálogo: {len(cat) - len(FUERA & set(cat)) - len(mal)}/{len(cat) - len(FUERA & set(cat))} con código y huella al día · "
+          + (f'del PM {len(pm)} con archivo y huella · ' if pm else '')
           + ('PASA' if not mal else 'FALLA: ' + '; '.join(mal)))
     return 0 if not mal else 1
+
+
+def separar(todo):
+    """0.2: filas de Loki (se comparan con este repo) y filas del PM (viven en Motores-Horizon)."""
+    cat = {k: v for k, v in todo.items() if (v.get('dueno') or 'loki') != 'pm'}
+    pm = {k: v for k, v in todo.items() if (v.get('dueno') or 'loki') == 'pm'}
+    return cat, pm
+
+
+COLS_PM = ('id', 'nombre', 'que_hace', 'lee', 'entrega', 'version', 'donde', 'archivo', 'commit', 'sha256', 'estado')
+
+
+def filas_pm(doc, fusionado=None):
+    """Inventario del PM → filas para conocimiento.motor. Solo ids pm-* (no pisa motores de Loki)."""
+    filas, mal = [], []
+    for m in doc.get('motores') or []:
+        f = {k: (m.get(k) if m.get(k) not in ('', '—') else None) for k in COLS_PM}
+        if fusionado and 'sin fusionar' in str(f['estado'] or ''):
+            f['estado'], f['commit'] = 'en GitHub', fusionado
+        if not str(f['id'] or '').startswith('pm-'):
+            mal.append(f"{f['id']}: id sin prefijo pm-"); continue
+        if not f['archivo'] or not f['sha256']:
+            mal.append(f"{f['id']}: sin archivo o huella"); continue
+        filas.append(f)
+    return filas, mal
+
+
+def cargar_pm(doc_id, escribir=False, fusionado=None):
+    E = _espejo()
+    r = E.supa(f"SELECT data, sha, version FROM pm.documento WHERE coleccion='trabajo' AND id={E.lit(doc_id)}", solo_lectura=True)
+    if not r:
+        print(f'FALLA: no está pm.documento trabajo/{doc_id}'); return 1
+    doc = r[0]['data'] if isinstance(r[0]['data'], dict) else json.loads(r[0]['data'])
+    filas, mal = filas_pm(doc, fusionado)
+    for f in filas:
+        print(f"  {f['id']:52} {str(f['version'])[:22]:22} {f['commit'] or '-':8} {(f['sha256'] or '')[:12]} · {f['estado']}")
+    for x in mal:
+        print('  FALLA', x)
+    if mal:
+        return 1
+    if not escribir:
+        print(f'{len(filas)} motores del PM · en seco (--escribir para grabar)'); return 0
+    L = E.lit
+    q = lambda v: 'NULL' if v is None else L(str(v))
+    sets = []
+    for f in filas:
+        cols = ', '.join(COLS_PM)
+        vals = ', '.join(q(f[k]) for k in COLS_PM)
+        upd = ', '.join(f'{k}=EXCLUDED.{k}' for k in COLS_PM if k != 'id')
+        sets.append(f"INSERT INTO conocimiento.motor ({cols}, dueno, verificado) VALUES ({vals}, 'pm', NULL) "
+                    f"ON CONFLICT (id) DO UPDATE SET {upd}, dueno='pm' WHERE conocimiento.motor.dueno='pm';")
+    det = json.dumps({'que': 'inventario del PM', 'doc': f'trabajo/{doc_id}', 'doc_version': r[0]['version'], 'doc_sha': r[0]['sha']})
+    E.supa('BEGIN; SET LOCAL ROLE loki; ' + ' '.join(sets) +
+           " INSERT INTO control.registro (cuando, agente, tabla, operacion, fila_id, motor, version, filas, detalle) VALUES "
+           f"(now(), 'loki', 'conocimiento.motor', 'carga', NULL, 'catalogo_motores', '0.2', {len(filas)}, {L(det)}::jsonb); COMMIT;",
+           solo_lectura=False)
+    hay = {x['id']: x['sha256'] for x in E.supa("SELECT id, sha256 FROM conocimiento.motor WHERE dueno='pm'", solo_lectura=True)}
+    dif = [f['id'] for f in filas if hay.get(f['id']) != f['sha256']]
+    ok = len(hay) == len(filas) and not dif
+    print(f"control: filas pm {len(hay)}/{len(filas)} · sha256 distintos {len(dif)} · " + ('PASA' if ok else 'FALLA ' + ', '.join(dif)))
+    return 0 if ok else 1
 
 
 def autotest():
@@ -168,6 +241,14 @@ def autotest():
              ('huella sin fin de línea de Windows', f['x']['sha256'] == hashlib.sha256(b"VERSION = 'x 1.2 \xc2\xb7 2026-12-01'\nprint(1)\n").hexdigest()),
              ('motor sin archivo se informa', faltan and faltan[0].startswith('y:')),
              ('commit del archivo', f['x']['commit'] == 'abc1234')]
+    cat, pm = separar({'a': {'dueno': 'loki'}, 'b': {'dueno': None}, 'c': {'dueno': 'pm'}})
+    casos.append(('filas del PM no se comparan con este repo', set(cat) == {'a', 'b'} and set(pm) == {'c'}))
+    fp, mp = filas_pm({'motores': [{'id': 'pm-x', 'archivo': 'x.py', 'sha256': 'ab', 'version': '—'},
+                                   {'id': 'recompra', 'archivo': 'r.py', 'sha256': 'cd'},
+                                   {'id': 'pm-y', 'archivo': 'y.py', 'sha256': ''}]})
+    casos.append(('inventario PM: solo ids pm-, con huella', [x['id'] for x in fp] == ['pm-x'] and len(mp) == 2 and fp[0]['version'] is None))
+    fp, _ = filas_pm({'motores': [{'id': 'pm-z', 'archivo': 'z.py', 'sha256': 'ef', 'commit': '1843855', 'estado': 'en GitHub (PR #75 sin fusionar)'}]}, '288ca63')
+    casos.append(('PR fusionado: commit y estado nuevos', fp[0]['commit'] == '288ca63' and fp[0]['estado'] == 'en GitHub'))
     for n, v in casos:
         print(('  OK    ' if v else '  FALLA ') + n)
     ok = sum(bool(v) for _, v in casos)
@@ -181,6 +262,8 @@ if __name__ == '__main__':
         sys.exit(autotest())
     if a[:1] == ['actualizar']:
         sys.exit(actualizar('--escribir' in a))
+    if a[:1] == ['cargar-pm'] and len(a) > 1:
+        sys.exit(cargar_pm(a[1], '--escribir' in a, a[a.index('--fusionado') + 1] if '--fusionado' in a else None))
     if a[:1] == ['verificar']:
         sys.exit(verificar())
     print(__doc__); sys.exit(2)
