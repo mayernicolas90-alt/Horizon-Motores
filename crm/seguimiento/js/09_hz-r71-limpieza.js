@@ -1,4 +1,4 @@
-/* Motor de Seguimiento · bloque <script id="hz-r71-limpieza"> del CRM 5SPm · líneas 9731-9918 de la página versión 1796158801-eb42 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
+/* Motor de Seguimiento · bloque <script id="hz-r71-limpieza"> del CRM 5SPm · líneas 9742-9929 de la página versión 1796658328-1990 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
 
 /* R7.1 · 11/11/2026 (Nicolás: «hacelo»).
    1) Tabla única de días (window.hzDias): Contactado 7 · En seguimiento 5 · Sin requerimiento 15 si ya compró (clienteHorizon = si) y 30 si nunca compró · Sin respuesta 3.

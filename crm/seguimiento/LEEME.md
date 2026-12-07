@@ -42,3 +42,10 @@ Copia versionada del Motor de Seguimiento del Horizon CRM (artifact 5SPm). Hasta
 
 ## seguimiento 1.1 (01/12/2026, página versión 203)
 - Para las cotizaciones enviadas, la revisión del datacenter (`revisionFecha`) manda cuando es más nueva que la fecha de seguimiento propia (`hz_resultado.fechaSeguimiento`). Antes, una revisión cargada en el datacenter no movía el seguimiento: NM29 seguía vencida desde el 10/11 aunque tenía revisión el 07/12. Nicolás 01/12: «el datacenter es el que manda». Prueba: 5/5. Mueve 15 cotizaciones vivas a su fecha de revisión.
+
+## rueda 1.1 (07/12/2026, página versión 207)
+- Nicolás 07/12: «vos deberías leer el datacenter» → «copia diaria». La rueda toma su orden del datacenter: `config/ruedaOrden`, que Loki escribe cada mañana con `loki/rueda_desde_datacenter.py` desde `motores.contactar` (orden único del PM: FiberHome → fibra → ONU → resto, y dentro de cada nivel la probabilidad de `loki/plan_venta.py`). Posventa (ganada sin entregar o hace ≤ 30 días) y cuentas que no se trabajan ya vienen fuera.
+- Orden del cupo: 1) arrastre del cupo anterior; 2) las que vuelven por `ruedaFecha`; 2b) el orden del datacenter (entra también el cliente ganado: es recompra); 3) el orden viejo (contacto más viejo) para completar.
+- Si `config/ruedaOrden` falta o tiene más de 3 días, la rueda sigue como la 1.0. Espera hasta 8 s a que cargue antes de armar el cupo.
+- «Ofrecer»: primero lo del datacenter (última línea + la más comprada, sin HFC ni discontinuados), después la regla de siempre.
+- Prueba con datos inventados: 10/10 (arrastre, ruedaFecha, ganados, perdido, sin teléfono, próxima fecha futura, documento viejo o ausente, espera de 8 s, oferta).
