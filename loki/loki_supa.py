@@ -35,7 +35,7 @@ import json, re, sys
 import importlib.util, os
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-VERSION = '0.6.1'
+VERSION = '0.6.2'
 
 
 def _espejo():
@@ -393,6 +393,19 @@ def apertura():
     r = leer('SELECT apertura FROM apertura.hoy')
     print(saludo())
     print(armar_apertura(r[0]['apertura']) if r else 'FALLA: apertura.hoy vacía')
+    chequeo_crm()
+
+
+def chequeo_crm():
+    """Nicolás 07/12 «Hacelo»: el arranque dice si hace falta exportar el CRM (crm_desde_datacenter 0.4 hace-falta)."""
+    ruta = os.path.join(os.environ.get('LOKI_REPO', r'C:\Horizon\Horizon-Motores'), 'loki', 'crm_desde_datacenter.py')
+    try:
+        sp = importlib.util.spec_from_file_location('crm_desde_datacenter', ruta)
+        m = importlib.util.module_from_spec(sp)
+        sp.loader.exec_module(m)
+        m.hace_falta(lambda sql: _espejo().supa(sql, solo_lectura=True))
+    except Exception as e:
+        print(f'CRM ← datacenter: no pude chequear ({e}) → exportar el CRM completo')
 
 
 def fuentes():
