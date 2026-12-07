@@ -405,6 +405,27 @@ def fuentes():
 def cliente(c):
     d = re.sub(r'\D', '', c)
     filtro = f"cuit11='{d}'" if len(d) == 11 else f"empresa ILIKE {_espejo().lit('%' + c + '%')}"
+    # Decisiones primero (07/12: Lazzatti y Sampacho estaban marcadas «no son clientes» en la bitácora #198
+    # con la columna cuit vacía, y `cliente` no las mostraba). Se busca el CUIT en el texto en sus dos formas.
+    cue = leer(f'SELECT cuit11, empresa, estado, trabajar, motivo FROM clientes.cuenta WHERE {filtro} LIMIT 5')
+    for k in cue:
+        print(f"CUENTA {k['empresa']} · {k['cuit11'] or 'sin CUIT'} · {k['estado']} · trabajar={k['trabajar']} · {k['motivo'] or ''}"[:220])
+    cuits11 = {k['cuit11'] for k in cue if k['cuit11']} | ({d} if len(d) == 11 else set())
+    pats = [x for q in cuits11 for x in (q, f'{q[:2]}-{q[2:10]}-{q[10]}')]
+    genericas = {'coop', 'cooperativa', 'servicios', 'publicos', 'públicos', 'electricidad', 'limitada', 'ltda', 'telecomunicaciones',
+                 'comunicaciones', 'internet', 'cable', 'video', 'televisora', 'color', 'sociedad', 'anonima', 'grupo'}
+    for k in cue:  # además el nombre: la palabra más distintiva de la razón social (Playcom, Lazzatti, Sampacho)
+        pal = [w for w in re.findall(r'[A-Za-zÁÉÍÓÚÑáéíóúñ]{5,}', k['empresa'] or '') if w.lower() not in genericas]
+        if pal:
+            pats.append(max(pal, key=len) if len(pal) > 1 and k['cuit11'] and k['cuit11'][:2] in ('30', '33') else pal[-1])
+    if not cuits11 and len(c.strip()) >= 4:
+        pats = [c.strip()]
+    if pats:
+        cond = ' OR '.join(f"texto ILIKE {_espejo().lit('%' + p + '%')} OR cuit ILIKE {_espejo().lit('%' + p + '%')}" for p in pats)
+        bit = leer(f'SELECT id, fecha, tipo, estado, tema FROM operacion.bitacora WHERE {cond} ORDER BY id DESC LIMIT 8')
+        print(f'BITÁCORA ({len(bit)})')
+        for b in bit:
+            print(f"  #{b['id']} {dd(b['fecha'])} {b['tipo']} {b['estado']} · {b['tema']}"[:200])
     ops = leer(f'SELECT id, empresa, cuit, etapa, monto, proxima_fecha, proxima_accion FROM comercial.oportunidad WHERE {filtro} LIMIT 5')
     print(f'OPORTUNIDADES ({len(ops)})')
     for o in ops:
