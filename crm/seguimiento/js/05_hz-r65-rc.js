@@ -1,4 +1,4 @@
-/* Motor de Seguimiento · bloque <script id="hz-r65-rc"> del CRM 5SPm · líneas 8138-8273 de la página versión 1796158801-eb42 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
+/* Motor de Seguimiento · bloque <script id="hz-r65-rc"> del CRM 5SPm · líneas 8149-8284 de la página versión 1796658328-1990 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
 
 /* R6.5 · 03/11 (Nicolás: "armalo").
    1) Ficha: FiberHome y Cliente Horizon en "Sí" se ven solo como logo arriba (no se repiten en los desplegables).

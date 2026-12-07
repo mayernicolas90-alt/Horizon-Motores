@@ -1,4 +1,4 @@
-/* Motor de Seguimiento · bloque <script id="hz-r65"> del CRM 5SPm · líneas 7445-7608 de la página versión 1796158801-eb42 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
+/* Motor de Seguimiento · bloque <script id="hz-r65"> del CRM 5SPm · líneas 7456-7619 de la página versión 1796658328-1990 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
 
 /* R6.5 · 02/11 (Nicolás, hacelo). Se agrega al final, no reescribe v36 (R6.4 queda igual).
    Motor de la pestaña Seguimiento alimentado con oportunidades REALES de los reportes de Finnegans:

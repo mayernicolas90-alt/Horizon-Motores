@@ -1,4 +1,4 @@
-/* Motor de Seguimiento · bloque <script id="hz-rueda"> del CRM 5SPm · líneas 6874-7001 de la página versión 1796158801-eb42 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
+/* Motor de Seguimiento · bloque <script id="hz-rueda"> del CRM 5SPm · líneas 6874-7012 de la página versión 1796658328-1990 · extraído tal cual por crm/seguimiento/extraer.py (no editar acá: el que corre es el de la página) */
 
 /* 30/10 · Rueda de la base (box en Seguimiento): 15 fichas por día para que toda la base se mueva y se actualice de a poco.
    Ciclo sin respuesta: 3 → 5 → 10 → 15 días (después cada 15). Respondió: vuelve a 3. No corresponde: sale de la rueda.
@@ -6,6 +6,10 @@
    El cupo del día se guarda en config/rueda {fecha, ids, hechos} para que sea el mismo en todos los dispositivos.
    No toca proximaFecha ni proximaAccion: la agenda comercial sigue igual. "Sin respuesta" no cuenta como contacto. */
 const HZR_CUPO=10,HZR_DIAS=[3,5,10,15];/* 01/12 Nicolás: «10 por día» (base inactiva, prioridad) */
+/* 07/12 rueda 1.1 (Nicolás: «vos deberías leer el datacenter» → «copia diaria»): después del arrastre y de las que vuelven por ruedaFecha,
+   la rueda toma el orden del datacenter (config/ruedaOrden, copia diaria de motores.contactar que hace Loki con rueda_desde_datacenter.py;
+   posventa y cuentas que no se trabajan ya vienen fuera). Ese orden incluye clientes ganados (recompra). Si el documento falta o tiene
+   más de 3 días, sigue el orden viejo (contacto más viejo). Qué ofrecer: el del datacenter primero. */
 const HZR_RES={respondio:'Respondió',sin_respuesta:'Sin respuesta',no_corresponde:'No corresponde'};
 function hzrAbierta(o){
  if(['cotizado','negociacion'].includes(o.etapa))return true;
@@ -14,6 +18,8 @@ function hzrAbierta(o){
  return false}
 function hzrBase(o){return !o.archivada&&o.noProspectar!=='si'&&o.ruedaFuera!=='si'&&!['ganado','perdido'].includes(o.etapa)&&!hzrAbierta(o)}
 function hzrElegible(o,t){return hzrBase(o)&&!!waNumber(o.telefono)&&!(o.proximaFecha&&o.proximaFecha>t)}
+function hzrElegibleDC(o,t){return !o.archivada&&o.noProspectar!=='si'&&o.ruedaFuera!=='si'&&o.etapa!=='perdido'&&!hzrAbierta(o)&&!!waNumber(o.telefono)&&!(o.proximaFecha&&o.proximaFecha>t)}
+function hzrDC(t){const d=st.ruedaOrden;if(!d||!Array.isArray(d.items)||!d.fecha)return [];const dias=(new Date(t+'T12:00:00Z')-new Date(String(d.fecha).slice(0,10)+'T12:00:00Z'))/864e5;return dias>=0&&dias<=3?d.items:[]}
 function hzrFalta(o){const f=[];
  if(o.usaFH!=='si'&&!o.marcaOlt)f.push('FiberHome Sí/No · OLT');
  if(!String(o.contacto||'').trim())f.push('Nombre del contacto');
@@ -21,19 +27,22 @@ function hzrFalta(o){const f=[];
  return f}
 function hzrArmar(t){
  const prev=st.rueda||{},hechos=prev.hechos||{},ids=[],ya=new Set();
- const ok=o=>o&&hzrElegible(o,t)&&!ya.has(o.id);
+ const dc=hzrDC(t),dcIds=new Set(dc.map(i=>i.id));
+ const ok=o=>o&&!ya.has(o.id)&&(hzrElegible(o,t)||(dcIds.has(o.id)&&hzrElegibleDC(o,t)));
  const push=o=>{ids.push(o.id);ya.add(o.id)};
  /* 1) lo que quedó sin cerrar del cupo anterior */
  if(prev.fecha&&prev.fecha<t)for(const id of prev.ids||[]){if(ids.length>=HZR_CUPO)break;if(hechos[id])continue;const o=st.ops.find(x=>x.id===id);if(ok(o))push(o)}
  /* 2) las que vuelven hoy según el ciclo */
  st.ops.filter(o=>o.ruedaFecha&&o.ruedaFecha<=t).sort((a,b)=>a.ruedaFecha.localeCompare(b.ruedaFecha)).forEach(o=>{if(ids.length<HZR_CUPO&&ok(o))push(o)});
+ /* 2b) rueda 1.1: el orden del datacenter */
+ for(const it of dc){if(ids.length>=HZR_CUPO)break;const o=st.ops.find(x=>x.id===it.id);if(o&&(!o.ruedaFecha||o.ruedaFecha<=t)&&ok(o))push(o)}
  /* 3) fichas que nunca entraron, del contacto más viejo al más nuevo (nunca contactadas primero) */
  st.ops.filter(o=>!o.ruedaFecha).sort((a,b)=>(lastContact(a)||'').localeCompare(lastContact(b)||'')||String(a.empresa||'').localeCompare(String(b.empresa||''),'es')).forEach(o=>{if(ids.length<HZR_CUPO&&ok(o))push(o)});
  return {fecha:t,ids,hechos:{},armado:new Date().toISOString()};
 }
 let hzrArmando=false;
 function hzrAsegurar(){
- const t=today();if(!st.db||!st.ruedaLista||!(st.ops||[]).length||hzrArmando)return;
+ const t=today();if(!st.db||!st.ruedaLista||!st.ruedaOrdenLista||!(st.ops||[]).length||hzrArmando)return;
  if(st.rueda&&st.rueda.fecha===t)return;
  hzrArmando=true;const d=hzrArmar(t);st.rueda=d;
  st.db.collection('config').doc('rueda').set(d).catch(e=>console.warn('[Horizon] rueda',e)).finally(()=>{hzrArmando=false});
@@ -49,7 +58,7 @@ function hzrPerfil(o){const pl=x=>String(x||'').normalize('NFD').replace(/[\u030
  const marca=pl(o.marcaOlt)+' '+((o.oltFH==='si'||(!o.marcaOlt&&o.usaFH==='si'&&o.fhTipo!=='pasivo'))?'fiberhome':''),mod=pl(o.modeloOlt)+' '+pl(o.notas);
  if(/fiber ?home/.test(marca)){if(mod.includes('5516'))return 'FiberHome AN5516';if(/an6000|olt6000|6000/.test(mod))return 'FiberHome AN6000';return 'FiberHome'}
  if(marca.includes('huawei'))return 'Huawei';return null}
-function hzrOfrecer(o){const p=hzrPerfil(o);let rep='';
+function hzrOfrecer(o){const p=hzrPerfil(o);let rep='';const dci=hzrDC(today()).find(i=>i.id===o.id);if(dci&&dci.ofrecer)return dci.ofrecer+' (datacenter) · '+hzrOfrecerBase(o,p);
  try{const pat=typeof hzBuyPattern==='function'?hzBuyPattern(o):null;if(pat&&(pat.productos||[]).length)rep='Ya compró: '+pat.productos.slice(0,2).join(', ')+(pat.cycle?' · cada '+pat.cycle+' días':'')+(pat.status==='toca'?' · le toca':pat.status==='atrasado'?' · atrasado':'')}catch(e){}
  const base=hzrOfrecerBase(o,p);return rep?rep+' · '+base:base}
 function hzrOfrecerBase(o,p){
@@ -112,6 +121,8 @@ document.addEventListener('keydown',ev=>{if(ev.key==='Escape'){const b=document.
 (function hzrSub(){
  if(!st.db){setTimeout(hzrSub,400);return}
  st.db.collection('config').doc('rueda').onSnapshot(d=>{st.rueda=d?.exists===false?null:(d?.data?.()||null);st.ruedaLista=true;if(st.view==='seguimientos'){try{render()}catch(e){console.error(e)}}},()=>{st.ruedaLista=true});
+ st.db.collection('config').doc('ruedaOrden').onSnapshot(d=>{st.ruedaOrden=d?.exists===false?null:(d?.data?.()||null);st.ruedaOrdenLista=true;if(st.view==='seguimientos'){try{render()}catch(e){console.error(e)}}},()=>{st.ruedaOrdenLista=true});
+ setTimeout(()=>{if(!st.ruedaOrdenLista){st.ruedaOrdenLista=true;if(st.view==='seguimientos'){try{render()}catch(e){console.error(e)}}}},8000);
 })();
 
 /* 30/10: Segmentación plegada al abrir la ficha (sin resumen); se abre tocando el título. */
