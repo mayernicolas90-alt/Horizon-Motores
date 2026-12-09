@@ -204,10 +204,10 @@ def escribir(C, E, X):
     det = json.dumps({'via': 'SET LOCAL ROLE loki', 'nm': X['nm'], 'items': len(filas)}, ensure_ascii=False)
     sql = ("BEGIN; SET LOCAL ROLE loki; "
            "INSERT INTO comercial.cotizacion (id, numero, oportunidad_id, cuit, cliente, estado, fecha, vence, revision, marca, "
-           "familia, cond_pago, cond_iva, tc, neto, iva, total, archivada, notas, actualizado, cuit11) VALUES ("
+           "familia, cond_pago, cond_iva, tc, neto, iva, total, archivada, notas, actualizado, cuit11, fecha_ganada) VALUES ("
            f"{E.lit(cid)}, {E.lit(X['nm'])}, {v(X.get('oportunidad_id'))}, {E.lit(X['cuit'])}, {E.lit(X['cliente'])}, {E.lit(C.get('_estado') or 'enviada')}, "
            f"'{X['fecha']}', '{vence}', '{vence}', {v(marca0)}, {v(C.get('familia'))}, {v(C.get('condPago'))}, "
-           f"{v(C.get('condIva'))}, {C['tc']}, {X['neto']}, {X['iva']}, {X['total']}, 0, {E.lit(nota.strip())}, {ts}, {E.lit(X['cuit11'])}); "
+           f"{v(C.get('condIva'))}, {C['tc']}, {X['neto']}, {X['iva']}, {X['total']}, 0, {E.lit(nota.strip())}, {ts}, {E.lit(X['cuit11'])}, {v(X['fecha'] if C.get('_estado') == 'aceptada' else None)}); "
            "INSERT INTO comercial.cotizacion_item (cotizacion_id, n, cuit, codigo, articulo, descripcion, marca, cantidad, precio, "
            "iva, neto, cuit11) VALUES " + ', '.join(filas) + "; "
            f"UPDATE control.numeracion SET ultimo_usado={X['n']}, ultimo_numero={E.lit(X['nm'])}, ultimo_cliente={E.lit(X['cliente'])}, "
