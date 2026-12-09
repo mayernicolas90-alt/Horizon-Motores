@@ -189,9 +189,9 @@
    ]
   },
   "loki_supa.py": {
-   "origen": "01/12: buzón en vivo, columnas, gasto; resellado 02/12; 07/12 apertura dice si hay que exportar el CRM",
-   "huella": "0958446fbdda",
-   "version": "0.6.2",
+   "origen": "01/12: buzón en vivo, columnas, gasto; resellado 02/12; 07/12 apertura dice si hay que exportar el CRM; 09/12 contacto, contactar, cliente por alias/razón, reintento 502",
+   "huella": "44359be8215b",
+   "version": "0.7",
    "test": [
     "--autotest"
    ]

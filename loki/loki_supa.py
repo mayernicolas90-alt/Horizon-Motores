@@ -12,6 +12,8 @@ Uso (python3 -I):
   loki_supa.py apertura            la apertura del día desde la vista apertura.hoy (la arma el PM; reglas de apertura_corta 0.2)
   loki_supa.py fuentes             fecha de cada fuente y estado del mapa de la mudanza
   loki_supa.py cliente CUIT|texto  todo lo de una cuenta: oportunidad, cotizaciones, muestras, recompra, puntaje (regla 1: todo cuelga del CUIT)
+  loki_supa.py contacto CUIT|texto 0.7 (09/12): personas y celulares (+549) de la cuenta, CRM + eventos sin repetidos
+  loki_supa.py contactar [-n N]    0.7 (09/12): a quién contactar por recompra / P30 / plata, con el contacto puesto
   loki_supa.py sql "SELECT …"      consulta libre de solo lectura
   loki_supa.py anotar TIPO "TEMA" "TEXTO" [--cuit C] [--cuenta X] [--fuente F] [--cierra ID]
                                    escribe en operacion.bitacora como rol loki (0.2, 30/11: la bitácora vive en Supabase;
@@ -35,20 +37,34 @@ import json, re, sys
 import importlib.util, os
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-VERSION = '0.6.2'
+VERSION = '0.7'
+
+
+_ESPEJO = None
 
 
 def _espejo():
-    sp = importlib.util.spec_from_file_location('espejo', os.path.join(AQUI, 'espejo.py'))
-    m = importlib.util.module_from_spec(sp)
-    sp.loader.exec_module(m)
-    return m
+    """0.7: se carga una sola vez por corrida (antes se recargaba en cada consulta)."""
+    global _ESPEJO
+    if _ESPEJO is None:
+        sp = importlib.util.spec_from_file_location('espejo', os.path.join(AQUI, 'espejo.py'))
+        _ESPEJO = importlib.util.module_from_spec(sp)
+        sp.loader.exec_module(_ESPEJO)
+    return _ESPEJO
 
 
 def leer(sql):
+    """Solo lectura. 0.7 (09/12): reintenta 3 veces si la API de Supabase devuelve 502/503/429 (cortes de segundos)."""
     if not re.match(r'(?is)^\s*(select|with)\b', sql):
         raise SystemExit('loki_supa solo lee: la consulta tiene que empezar con SELECT o WITH')
-    return _espejo().supa(sql, solo_lectura=True)
+    import time
+    for i in range(4):
+        try:
+            return _espejo().supa(sql, solo_lectura=True)
+        except RuntimeError as e:
+            if i == 3 or not re.search(r'Supabase (502|503|504|429)', str(e)):
+                raise
+            time.sleep(1.5 * (i + 1))
 
 
 TIPOS_BIT = ('decision', 'hecho', 'pendiente', 'error', 'aprendizaje', 'carga', 'cierre')
@@ -415,9 +431,95 @@ def fuentes():
         print('  ' + ' · '.join(f'{k} {v}' for k, v in x.items()))
 
 
+def resolver(c):
+    """0.7 (09/12): texto o CUIT → CUITs de la cuenta. Busca en todos los nombres que tiene el datacenter (cuenta, razón,
+    alias, CUIT adicional, CRM, Finnegans/recompra, contactar). Antes «MEGA RED» no encontraba «Mega Comunicaciones»."""
+    d = re.sub(r'\D', '', c)
+    if len(d) == 11:
+        r = leer(f"SELECT coalesce((SELECT clave FROM clientes.cuit WHERE cuit11='{d}' AND tipo='adicional' LIMIT 1), '{d}') p")
+        return sorted({d, r[0]['p']})
+    p = _espejo().lit('%' + re.sub(r'\s+', '%', c.strip()) + '%')
+    r = leer(f"""SELECT DISTINCT coalesce(a.clave, x.c) c FROM (
+        SELECT cuit11 c FROM clientes.cuenta WHERE empresa ILIKE {p} OR razon ILIKE {p}
+        UNION SELECT cuit11 FROM clientes.alias WHERE alias ILIKE {p}
+        UNION SELECT cuit11 FROM clientes.cuit WHERE razon ILIKE {p}
+        UNION SELECT cuit11 FROM comercial.oportunidad WHERE empresa ILIKE {p} AND coalesce(archivada,0)=0
+        UNION SELECT cuit11 FROM motores.recompra_cliente WHERE cliente ILIKE {p}
+        UNION SELECT cuit11 FROM motores.contactar WHERE empresa ILIKE {p}) x
+        LEFT JOIN clientes.cuit a ON a.cuit11=x.c AND a.tipo='adicional' WHERE x.c IS NOT NULL LIMIT 8""")
+    return sorted({x['c'] for x in r})
+
+
+def contacto(c):
+    """0.7 (09/12): personas y celulares de una cuenta en una consulta (clientes.v_contacto: CRM + eventos, sin repetidos)."""
+    cs = resolver(c)
+    if not cs:
+        print(f'«{c}»: no está en el datacenter (ni cuenta, ni alias, ni CRM, ni ventas)'); return
+    lst = ', '.join(f"'{x}'" for x in cs)
+    adic = leer(f"SELECT cuit11, clave FROM clientes.cuit WHERE tipo='adicional' AND clave IN ({lst})")
+    todos = ', '.join(f"'{x}'" for x in set(cs) | {a['cuit11'] for a in adic})
+    rs = leer(f"""SELECT v.cuit11, v.cuenta, v.nombre, v.cargo, v.tel, v.tel_original, v.mail, v.fuentes, v.principal
+        FROM clientes.v_contacto v WHERE v.cuit11 IN ({todos}) OR v.crm_id IN (SELECT id FROM comercial.oportunidad WHERE cuit11 IN ({todos}))
+        ORDER BY v.cuit11, v.principal DESC, (v.cargo IS NULL), (v.tel IS NULL), v.nombre""")
+    cab = leer(f"SELECT DISTINCT ON (c) c, e FROM (SELECT cuit11 c, empresa e, 1 o FROM clientes.cuenta WHERE cuit11 IN ({lst}) "
+               f"UNION ALL SELECT cuit11, empresa, 2 FROM comercial.oportunidad WHERE cuit11 IN ({lst})) x ORDER BY c, o")
+    print('CUENTA ' + (' · '.join(f"{k['e']} ({k['c']})" for k in cab) or lst.replace("'", '')))
+    for a in adic:
+        print(f"  también factura como CUIT {a['cuit11']}")
+    if not rs:
+        print('  sin contactos cargados (ni CRM ni eventos)')
+    for x in rs:
+        tel = x['tel'] or (f"{x['tel_original']} (no es celular válido)" if x['tel_original'] else 'sin celular')
+        print(f"  {'★ ' if x['principal'] else '  '}{x['nombre']} · {x['cargo'] or 's/cargo'} · {tel} · {x['mail'] or 'sin mail'} · {x['fuentes']}"[:220])
+
+
+SQL_CONTACTAR = """WITH c AS (SELECT * FROM motores.contactar WHERE calculado=(SELECT max(calculado) FROM motores.contactar)),
+r AS (SELECT cuit11, estado_global, proxima_global, foco_sku FROM motores.recompra_cliente WHERE coalesce(excluida,0)=0),
+pos AS (SELECT DISTINCT o.cuit11 FROM comercial.cotizacion q JOIN comercial.oportunidad o ON o.id=q.oportunidad_id
+        WHERE q.estado='aceptada' AND q.fecha >= (current_date-30)::text),
+u AS (SELECT c.cuit11, c.empresa, c.orden, c.prob_30d, c.usd_24m, c.ultima_compra FROM c
+      UNION SELECT r.cuit11, rc.cliente, 9000, NULL, NULL, rc.ultima FROM r JOIN motores.recompra_cliente rc USING (cuit11)
+      WHERE r.estado_global IN ('toca','atrasado') AND r.cuit11 NOT IN (SELECT cuit11 FROM c WHERE cuit11 IS NOT NULL)),
+k AS (SELECT DISTINCT ON (cuit11) cuit11, nombre, cargo, tel, fuentes FROM clientes.v_contacto WHERE tel IS NOT NULL
+      ORDER BY cuit11, principal DESC, (cargo IS NULL), (fuentes NOT ILIKE '%ficha%'))
+SELECT u.empresa, u.orden, round(u.prob_30d*100) p30, round(u.usd_24m) usd24, u.ultima_compra, r.estado_global, r.proxima_global,
+       r.foco_sku, k.nombre, k.cargo, k.tel, k.fuentes, (u.cuit11 IN (SELECT cuit11 FROM pos)) posventa
+FROM u LEFT JOIN r USING (cuit11) LEFT JOIN k USING (cuit11)"""
+
+
+def contactar(n=25):
+    """0.7 (09/12): a quién contactar por compra y recompra, con el contacto ya puesto, en una consulta.
+    Orden: 1) le toca/atrasado en recompra, 2) P30 ≥ 5 %, 3) mucha plata en 24 meses; fuera los que están en posventa."""
+    rs = [x for x in leer(SQL_CONTACTAR) if not x['posventa']]
+    def grupo(x):
+        if x['estado_global'] in ('toca', 'atrasado'):
+            return 1
+        return 2 if float(x['p30'] or 0) >= 5 else 3
+    rs.sort(key=lambda x: (grupo(x), -float(x['usd24'] or 0) if grupo(x) == 3 else (x['proxima_global'] or '9') if grupo(x) == 1 else -float(x['p30'] or 0)))
+    tit = {1: 'LE TOCA / ATRASADO EN RECOMPRA', 2: 'PROBABLES EN 30 DÍAS', 3: 'REACTIVAR (plata en 24 meses)'}
+    vis, sin = None, []
+    for x in [x for x in rs if grupo(x) < 3 or float(x['usd24'] or 0) >= 5000][:n]:
+        g = grupo(x)
+        if g != vis:
+            print(tit[g]); vis = g
+        if not x['tel']:
+            sin.append(x['empresa']); continue
+        dato = (f"{x['estado_global']} {dd(x['proxima_global'])}" if g == 1 else f"P30 {x['p30']} %" if g == 2 else f"USD {x['usd24']}")
+        u = x['ultima_compra'] or ''
+        ult = dd(u) + ('/' + u[2:4] if u[:4] and u[:4] != str(__import__('datetime').date.today().year) else '')
+        print(f"  {x['empresa'][:38]:38} · {dato} · últ {ult} · {x['nombre']} ({x['cargo'] or '-'}) {x['tel']}"[:200])
+    if sin:
+        print(f"SIN CONTACTO ({len(sin)}): " + ' · '.join(s[:30] for s in sin))
+
+
 def cliente(c):
     d = re.sub(r'\D', '', c)
-    filtro = f"cuit11='{d}'" if len(d) == 11 else f"empresa ILIKE {_espejo().lit('%' + c + '%')}"
+    cs = resolver(c)
+    if len(d) == 11 or cs:
+        lst = ', '.join(f"'{x}'" for x in cs or [d])
+        filtro = f"cuit11 IN ({lst})"
+    else:
+        filtro = f"empresa ILIKE {_espejo().lit('%' + c + '%')}"
     # Decisiones primero (07/12: Lazzatti y Sampacho estaban marcadas «no son clientes» en la bitácora #198
     # con la columna cuit vacía, y `cliente` no las mostraba). Se busca el CUIT en el texto en sus dos formas.
     cue = leer(f'SELECT cuit11, empresa, estado, trabajar, motivo FROM clientes.cuenta WHERE {filtro} LIMIT 5')
@@ -446,11 +548,14 @@ def cliente(c):
     ids = ', '.join("'" + o['id'] + "'" for o in ops) or "''"
     for x in leer(f'SELECT numero, estado, fecha, vence, total, despacho, entrega FROM comercial.cotizacion WHERE oportunidad_id IN ({ids}) ORDER BY fecha DESC LIMIT 10'):
         print(f"  COT {x['numero']} · {x['estado']} · {dd(x['fecha'])} · vence {dd(x['vence'])} · USD {x['total']} · despacho {x['despacho'] or '—'} · entrega {x['entrega'] or '—'}"[:200])
-    cuits = {o['cuit'] for o in ops if o['cuit']}
-    if cuits:
-        cs = ', '.join("'" + x + "'" for x in cuits)
-        for x in leer(f'SELECT cliente, estado, foco_sku, ultima, proxima FROM motores.recompra_cliente WHERE cuit IN ({cs})'):
-            print(f"  RECOMPRA {x['estado']} · foco {x['foco_sku']} · última {dd(x['ultima'])} · próxima {dd(x['proxima'])}")
+    c11 = {re.sub(r'\D', '', o['cuit']) for o in ops if o['cuit']} | set(cs)
+    if c11:
+        lc = ', '.join("'" + x + "'" for x in c11)
+        for x in leer(f'SELECT cliente, estado_global, foco_sku, ultima, proxima_global FROM motores.recompra_cliente WHERE cuit11 IN ({lc})'):
+            print(f"  RECOMPRA {x['estado_global']} · foco {x['foco_sku']} · última {dd(x['ultima'])} · próxima {dd(x['proxima_global'])}")
+    if cs:
+        k = leer(f"SELECT count(*) n, count(tel) t FROM clientes.v_contacto WHERE {filtro}")[0]
+        print(f"CONTACTOS {k['n']} ({k['t']} con celular) → loki_supa.py contacto {cs[0]}")
 
 
 SQL_ALDIA = """SELECT json_build_object(
@@ -516,6 +621,10 @@ if __name__ == '__main__':
         fuentes()
     elif a[:1] == ['cliente'] and len(a) > 1:
         cliente(' '.join(a[1:]))
+    elif a[:1] == ['contacto'] and len(a) > 1:
+        contacto(' '.join(a[1:]))
+    elif a[:1] == ['contactar']:
+        contactar(int(a[a.index('-n') + 1]) if '-n' in a else 25)
     elif a[:1] == ['anotar'] and len(a) >= 4:
         op = {k: a[a.index(k) + 1] for k in ('--cuit', '--cuenta', '--fuente', '--cierra') if k in a}
         anotar(a[1], a[2], a[3], op.get('--cuit'), op.get('--cuenta'), op.get('--fuente'), op.get('--cierra'))
