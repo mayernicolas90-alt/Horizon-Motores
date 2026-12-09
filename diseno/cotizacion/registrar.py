@@ -99,6 +99,12 @@ def desde_pm(nm, E):
          'total': (d.get('totales') or {}).get('total'),
          'notas': f"Armada por el PM (pm.documento {pid}, estado PM {d.get('estado')}).",
          '_cid': f"{pid}-{nm.lower()}", '_estado_pm': d.get('estado')}
+    # 09/12 (NM68 Aura Networks = Nova Network): el PM puede fijar la oportunidad y la razón social en el documento.
+    for k in ('oportunidad_id', 'razon_social'):
+        if d.get(k):
+            C[k] = d[k]
+    if d.get('estado') in ('aceptada', 'rechazada'):  # si el PM ya la cerró, se registra cerrada (no «enviada»)
+        C['_estado'] = d['estado']
     if d.get('vence'):
         try:
             C['vence_dias'] = (datetime.date.fromisoformat(d['vence']) - datetime.date.fromisoformat(f)).days
