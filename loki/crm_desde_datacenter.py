@@ -26,13 +26,19 @@ que el datacenter en ese documento no lo pisa: lo informa como conflicto para tr
 Uso (python -I):
   crm_desde_datacenter.py preparar --crm DIR --salida DIR [--versiones VERS.json]
   crm_desde_datacenter.py verificar --crm DIR --salida DIR
+  crm_desde_datacenter.py hace-falta      (0.4: 0 = el datacenter no cambió, no exportar · 2 = exportar completo)
   crm_desde_datacenter.py --autotest
 """
 import datetime as D, glob, hashlib, importlib.util, json, os, sys
 
-VERSION = 'crm_desde_datacenter 0.3 · 2026-12-02'
+VERSION = 'crm_desde_datacenter 0.4 · 2026-12-07'
 AQUI = os.path.dirname(os.path.abspath(__file__))
 MANIFIESTO = os.path.expanduser('~/.cache/loki-publicador/manifiesto.json')
+# 0.4 (Nicolás 07/12 «Hacelo»): arranque liviano. El export del CRM queda guardado en CACHE y el sello anota cómo estaba
+# comercial.* en la última copia. `hace-falta` compara el sello con el datacenter: si nada cambió, no se exporta el CRM y
+# la rueda usa CACHE refrescado solo con las fichas que cambiaron (ArtifactData query actualizado > último del caché).
+CACHE = os.path.expanduser('~/.cache/loki-publicador/crm')
+SELLO = os.path.expanduser('~/.cache/loki-publicador/crm_sello.json')
 VOLATIL = {'actualizado', 'generado'}
 # colección del CRM → (tabla del datacenter, {campo datacenter: campo CRM})
 MAPA = {
@@ -216,10 +222,62 @@ def auditar(crm, cambios):
     return ('FALLA' if fallas else 'PASA'), fallas
 
 
-def preparar(dir_crm, salida, supa, versiones=None, manifiesto=MANIFIESTO):
+def dc_estado(supa):
+    """Cómo está comercial.* ahora: {colección: [último actualizado, cantidad sin archivar]}."""
+    out = {}
+    for col, (tabla, _) in MAPA.items():
+        r = supa(f'SELECT max(actualizado)::text m, count(*) n FROM {tabla} WHERE coalesce(archivada,0)=0')
+        out[col] = [str(r[0]['m'] or ''), int(r[0]['n'] or 0)] if r else ['', 0]
+    return out
+
+
+def guardar_cache(crm, cache=CACHE):
+    for (col, did), doc in crm.items():
+        os.makedirs(os.path.join(cache, col), exist_ok=True)
+        json.dump(doc, open(os.path.join(cache, col, did + '.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+
+
+def cache_max(col, cache=CACHE):
+    m = ''
+    for f in glob.glob(os.path.join(cache, col, '*.json')):
+        m = max(m, str(json.load(open(f, encoding='utf-8')).get('actualizado') or ''))
+    return m
+
+
+def sellar(est, conflictos, sello=SELLO):
+    os.makedirs(os.path.dirname(sello), exist_ok=True)
+    json.dump({'version': VERSION, 'sellado': D.datetime.now(D.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), 'dc': est,
+               'conflictos': conflictos}, open(sello, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+
+
+def hace_falta(supa, sello=SELLO, cache=CACHE, out=print):
+    """0 = el datacenter no cambió desde la última copia (no exportar el CRM) · 2 = exportar completo."""
+    if not os.path.isfile(sello) or not glob.glob(os.path.join(cache, 'oportunidades', '*.json')):
+        out('CRM ← datacenter: sin sello o sin caché → exportar el CRM completo (cotizaciones y oportunidades)')
+        return 2
+    s = json.load(open(sello, encoding='utf-8'))
+    est = dc_estado(supa)
+    cambio = [f"{MAPA[c][0]} {s['dc'].get(c, ['', 0])[0][:16]}/{s['dc'].get(c, ['', 0])[1]} → {v[0][:16]}/{v[1]}"
+              for c, v in est.items() if s['dc'].get(c) != v]
+    if cambio:
+        out('CRM ← datacenter: cambió ' + ' · '.join(cambio) + ' → exportar el CRM completo y copiar')
+        return 2
+    t = D.datetime.fromisoformat(s['sellado'].replace('Z', '+00:00')).astimezone(D.timezone(D.timedelta(hours=-3)))
+    out(f"CRM ← datacenter: sin cambios desde la copia del {t:%d/%m %H:%M} → no exportar. Rueda: ArtifactData query "
+        f"oportunidades where actualizado > \"{cache_max('oportunidades', cache)}\" con out_dir {cache} → --crm "
+        f"{os.path.join(cache, 'oportunidades')}")
+    for c in s.get('conflictos') or []:
+        out(f"  CONFLICTO abierto {c['coleccion']}/{c['id']}: el CRM es más nuevo ({c['crm_actualizado'][:10]}) · {list(c['campos'])}")
+    return 0
+
+
+def preparar(dir_crm, salida, supa, versiones=None, manifiesto=MANIFIESTO, sello=SELLO, cache=CACHE):
     crm = leer_crm(dir_crm)
     if not crm:
         print('FALLA: no encontré el CRM exportado en', dir_crm); return 1
+    est = dc_estado(supa)
+    if os.path.abspath(dir_crm) != os.path.abspath(cache):
+        guardar_cache(crm, cache)
     cambios, conflictos, sin_par = comparar(crm, leer_dc(supa))
     estado, fallas = auditar(crm, cambios)
     nuevos = altas(crm, supa, D.date.today().isoformat())
@@ -252,6 +310,12 @@ def preparar(dir_crm, salida, supa, versiones=None, manifiesto=MANIFIESTO):
     for c in lista:
         print(f"  {c['collection']}/{c['doc_id']}: " + ' · '.join(f'{k} {a!r}→{b!r}' for k, (a, b) in c['campos'].items()))
     mas_nuevos = [c for c in conflictos if c['tipo'] == 'crm_mas_nuevo']
+    # 0.4: sin nada que escribir se sella ya; con cambios, el sello queda pendiente hasta que verificar dé PASA
+    pend = os.path.join(salida, 'sello_pendiente.json')
+    if estado == 'PASA' and not lista:
+        sellar(est, mas_nuevos, sello)
+    elif estado == 'PASA':
+        json.dump({'dc': est, 'conflictos': mas_nuevos, 'sello': sello, 'cache': cache}, open(pend, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     for c in mas_nuevos:
         print(f"  CONFLICTO {c['coleccion']}/{c['id']}: el CRM es más nuevo ({c['crm_actualizado'][:10]}) · {list(c['campos'])}")
     print(f"CRM ← datacenter: {len(crm)} documentos del CRM · {len(lista) - len(nuevos)} a actualizar · {len(nuevos)} altas · "
@@ -269,6 +333,12 @@ def verificar(dir_crm, salida):
            if (c['collection'], c['doc_id']) not in crm or huella(crm[(c['collection'], c['doc_id'])]) != c['sha']]
     print(f"verificar CRM ← datacenter: {len(man['cambios']) - len(mal)}/{len(man['cambios'])} iguales · "
           + ('PASA' if not mal else 'FALLA: ' + ', '.join(mal)))
+    pend = os.path.join(salida, 'sello_pendiente.json')
+    if not mal and os.path.isfile(pend):      # 0.4: lo releído va al caché y recién ahí se sella
+        p = json.load(open(pend, encoding='utf-8'))
+        guardar_cache({k: v for k, v in crm.items() if any((c['collection'], c['doc_id']) == k for c in man['cambios'])}, p['cache'])
+        sellar(p['dc'], p['conflictos'], p['sello'])
+        os.remove(pend)
     return 0 if not mal else 1
 
 
@@ -299,8 +369,15 @@ def autotest():
           'comercial.cotizacion_item': [{'cotizacion_id': 'q9', 'n': 0, 'articulo': 'Cable', 'cantidad': 100, 'precio': 1, 'iva': 10.5, 'neto': 100}],
           'comercial.oportunidad': [{'id': 'o1', 'actualizado': '2026-12-01', 'ultimo_contacto': '2026-12-01', 'proxima_fecha': '2026-12-08', 'proxima_accion': None},
                                     {'id': 'o9', 'empresa': 'Nueva', 'etapa': 'calificado', 'cuit11': '201', 'actualizado': '2026-12-01', 'ultimo_contacto': '2026-12-01', 'proxima_fecha': None, 'proxima_accion': None}]}
-    supa = lambda sql: dc[sql.split(' FROM ')[1].split(' WHERE')[0].strip()]
-    r = preparar(crm_dir, sal, supa, manifiesto=man)
+    def supa(sql):
+        filas = dc[sql.split(' FROM ')[1].split(' WHERE')[0].strip()]
+        if 'max(actualizado)' in sql:
+            return [{'m': max(str(f.get('actualizado')) for f in filas), 'n': len(filas)}]
+        return filas
+    sello, cache = os.path.join(d, 'sello.json'), os.path.join(d, 'cache')
+    sin_sello = hace_falta(supa, sello, cache, out=lambda *_: None)
+    r = preparar(crm_dir, sal, supa, manifiesto=man, sello=sello, cache=cache)
+    pendiente = os.path.isfile(os.path.join(sal, 'sello_pendiente.json')) and not os.path.isfile(sello)
     m = json.load(open(man))
     cam = {(c['collection'], c['doc_id']): c for c in m['cambios']}
     q1 = json.load(open(cam[('cotizaciones', 'q1')]['file_path']))
@@ -330,7 +407,14 @@ def autotest():
              ('C8 frena cotización sin ficha', any(f.startswith('C8') for f in auditar_altas({}, {('cotizaciones', 'x'): {'numero': 'N', 'cliente': 'c', 'cuit': '1', 'estado': 'e', 'fecha': 'f', 'neto': 4, 'ivaTotal': 0, 'total': 4, 'items': [{'neto': 4}], 'oportunidadId': 'zz'}}))),
              ('0.3: la fecha de ganada pasa al CRM', 'fechaGanada' in MAPA['cotizaciones'][1].values()
               and doc_cotizacion({'estado': 'aceptada', 'fecha_ganada': '2026-12-02', 'numero': 'NM1'}, [], 'h').get('fechaGanada') == '2026-12-02'),
-             ('verificar da PASA con el CRM releído', verificar(crm_dir, sal) == 0)]
+             ('verificar da PASA con el CRM releído', verificar(crm_dir, sal) == 0),
+             ('0.4: sin sello pide export completo', sin_sello == 2),
+             ('0.4: con cambios el sello espera a verificar', pendiente),
+             ('0.4: preparar deja el export en el caché', os.path.isfile(os.path.join(cache, 'oportunidades', 'o1.json'))),
+             ('0.4: verificar PASA sella', os.path.isfile(sello) and not os.path.isfile(os.path.join(sal, 'sello_pendiente.json'))),
+             ('0.4: datacenter igual → no exportar', hace_falta(supa, sello, cache, out=lambda *_: None) == 0)]
+    dc['comercial.oportunidad'][0]['actualizado'] = '2026-12-09'
+    casos.append(('0.4: datacenter cambió → exportar', hace_falta(supa, sello, cache, out=lambda *_: None) == 2))
     for n, v in casos:
         print(('  OK    ' if v else '  FALLA ') + n)
     ok = sum(v for _, v in casos)
@@ -347,4 +431,6 @@ if __name__ == '__main__':
         sys.exit(preparar(arg('--crm'), arg('--salida'), _espejo(), arg('--versiones')))
     if a and a[0] == 'verificar' and arg('--crm') and arg('--salida'):
         sys.exit(verificar(arg('--crm'), arg('--salida')))
+    if a and a[0] == 'hace-falta':
+        sys.exit(hace_falta(_espejo()))
     print(__doc__); sys.exit(2)
