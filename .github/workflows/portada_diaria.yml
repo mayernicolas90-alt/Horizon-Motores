@@ -1,0 +1,29 @@
+name: portada y puntaje diarios
+# Nicolás 10/12 («yo quiero que todo se arme del datacenter» → «Sí, armalo»; nota PM hy): lunes a viernes 07:35 Argentina
+# (10:35 UTC), antes de contactar (07:41) y del arranque. Corre desde_supabase.py (puntaje + portada sobre comercial.*) y publica
+# motores.puntaje / motores.portada; después control_portada.py: si no quedaron con calculado = hoy, el workflow queda en rojo.
+on:
+  schedule:
+    - cron: "35 10 * * 1-5"
+  workflow_dispatch:
+jobs:
+  portada:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: puntaje + portada desde el datacenter
+        # hasta 3 intentos: la API de Supabase a veces corta por tiempo (544), como el 09-10/12
+        run: |
+          HOY=$(TZ=America/Argentina/Buenos_Aires date +%F)
+          for i in 1 2 3; do
+            python3 -I -X utf8 loki/desde_supabase.py correr --hoy "$HOY" --escribir && exit 0
+            echo "intento $i falló; reintento en 60 s"; sleep 60
+          done
+          exit 1
+      - name: control calculado = hoy
+        run: python3 -I -X utf8 loki/control_portada.py --hoy "$(TZ=America/Argentina/Buenos_Aires date +%F)"
