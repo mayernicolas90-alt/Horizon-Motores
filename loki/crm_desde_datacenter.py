@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""crm_desde_datacenter.py 0.2 · 02/12/2026 · el CRM (artifact 5SPm) copia lo que manda el datacenter.
+"""crm_desde_datacenter.py 0.5 · 10/12/2026 · el CRM (artifact 5SPm) copia lo que manda el datacenter.
+
+0.5 (Nicolás 10/12 «Sí, agregalo»): también copia el monto de cada ficha (comercial.oportunidad.monto → monto). NM70
+Meditel subió la ficha a USD 45.164,79 en el datacenter y el CRM quedó en 32.346,79. Se compara como número (1000 = 1000.0)
+y un monto 0 o vacío en el datacenter no pisa el del CRM. Ítems, precios y totales de las cotizaciones siguen prohibidos.
 
 0.3 (Nicolás 02/12 «hacelo»): también copia fecha_ganada → fechaGanada (sin ella la página no muestra la venta ganada:
 NM66 Fibernext quedó aceptada sin fecha de ganada).
@@ -20,7 +24,7 @@ Dos pasos (el CRM solo se escribe desde una sesión de Claude con ArtifactData):
      con la huella de cada documento: la guardia G02 deja pasar esas escrituras (set + file_path) sin pedir «hacelo»
      (DEC-1124c), solo si coinciden con el manifiesto y tienen menos de 3 horas.
   2. verificar: con el CRM releído, cada documento escrito tiene que coincidir con su huella → PASA.
-Nunca borra un valor del CRM (vacío en el datacenter no pisa), nunca toca ítems, precios ni montos, y si el CRM es MÁS NUEVO
+Nunca borra un valor del CRM (vacío en el datacenter no pisa), nunca toca ítems, precios ni totales de cotizaciones (0.5: el monto de la ficha sí), y si el CRM es MÁS NUEVO
 que el datacenter en ese documento no lo pisa: lo informa como conflicto para traerlo al datacenter.
 
 Uso (python -I):
@@ -31,7 +35,7 @@ Uso (python -I):
 """
 import datetime as D, glob, hashlib, importlib.util, json, os, sys
 
-VERSION = 'crm_desde_datacenter 0.4 · 2026-12-07'
+VERSION = 'crm_desde_datacenter 0.5 · 2026-12-10'
 AQUI = os.path.dirname(os.path.abspath(__file__))
 MANIFIESTO = os.path.expanduser('~/.cache/loki-publicador/manifiesto.json')
 # 0.4 (Nicolás 07/12 «Hacelo»): arranque liviano. El export del CRM queda guardado en CACHE y el sello anota cómo estaba
@@ -45,9 +49,10 @@ MAPA = {
     'cotizaciones': ('comercial.cotizacion', {'estado': 'estado', 'vence': 'vence', 'revision': 'revisionFecha',
                                               'motivo_perdida': 'motivoPerdida', 'fecha_ganada': 'fechaGanada'}),
     'oportunidades': ('comercial.oportunidad', {'ultimo_contacto': 'ultimoContacto', 'proxima_fecha': 'proximaFecha',
-                                                'proxima_accion': 'proximaAccion'}),
+                                                'proxima_accion': 'proximaAccion', 'monto': 'monto'}),
 }
-PROHIBIDOS = {'items', 'total', 'neto', 'ivaTotal', 'tc', 'monto', 'precio', 'historial', 'cuit'}
+PROHIBIDOS = {'items', 'total', 'neto', 'ivaTotal', 'tc', 'precio', 'historial', 'cuit'}
+NUMERICOS = {'monto'}   # 0.5: se comparan como número; 0 en el datacenter no pisa
 TOPE = 200
 TOPE_ALTAS = 25
 # comercial.oportunidad → ficha del CRM (lo que no está acá no se copia)
@@ -83,6 +88,16 @@ def vacio(v):
     return v is None or (isinstance(v, str) and not v.strip())
 
 
+def igual(campo, a, b):
+    """0.5: los montos se comparan como número (32346.79 = '32346.79', 1000 = 1000.0)."""
+    if campo in NUMERICOS:
+        try:
+            return abs(float(a) - float(b)) < 0.005
+        except (TypeError, ValueError):
+            return False
+    return str(a or '') == str(b)
+
+
 def leer_crm(dir_crm):
     out = {}
     for col in MAPA:
@@ -111,8 +126,10 @@ def comparar(crm, dc):
         dif = {}
         for c_dc, c_crm in MAPA[col][1].items():
             v = r.get(c_dc)
-            if vacio(v) or str(doc.get(c_crm) or '') == str(v):
+            if vacio(v) or igual(c_dc, doc.get(c_crm), v):
                 continue
+            if c_dc in NUMERICOS and not float(v or 0):
+                continue                     # 0.5: monto 0 en el datacenter no borra el del CRM
             dif[c_crm] = (doc.get(c_crm), v)
         if not dif:
             continue
@@ -356,7 +373,9 @@ def autotest():
     docs = {('cotizaciones', 'q1'): {'numero': 'NM1', 'estado': 'enviada', 'vence': '2026-12-01', 'total': 10, 'items': [1], 'actualizado': '2026-11-20T00:00:00Z'},
             ('cotizaciones', 'q2'): {'numero': 'NM2', 'estado': 'enviada', 'actualizado': '2026-12-05T00:00:00Z'},
             ('cotizaciones', 'q3'): {'numero': 'NM3', 'estado': 'aceptada', 'motivoPerdida': 'x', 'actualizado': '2026-11-01T00:00:00Z'},
-            ('oportunidades', 'o1'): {'empresa': 'A', 'proximaFecha': '2026-11-01', 'historial': [], 'actualizado': '2026-11-01'}}
+            ('oportunidades', 'o1'): {'empresa': 'A', 'proximaFecha': '2026-11-01', 'monto': 100, 'historial': [], 'actualizado': '2026-11-01'},
+            ('oportunidades', 'o2'): {'empresa': 'B', 'monto': 1000, 'actualizado': '2026-11-01'},
+            ('oportunidades', 'o3'): {'empresa': 'C', 'monto': 500, 'actualizado': '2026-11-01'}}
     for (c, i), v in docs.items():
         os.makedirs(os.path.join(crm_dir, c), exist_ok=True)
         json.dump(v, open(os.path.join(crm_dir, c, i + '.json'), 'w'))
@@ -367,7 +386,9 @@ def autotest():
               {'id': 'q9', 'numero': 'NM9', 'cliente': 'Nueva', 'cuit': '20-1', 'estado': 'borrador', 'fecha': '2026-12-02', 'neto': 100,
                'iva': 10.5, 'total': 110.5, 'oportunidad_id': 'o9', 'actualizado': '2026-12-02T10:00:00Z'}],
           'comercial.cotizacion_item': [{'cotizacion_id': 'q9', 'n': 0, 'articulo': 'Cable', 'cantidad': 100, 'precio': 1, 'iva': 10.5, 'neto': 100}],
-          'comercial.oportunidad': [{'id': 'o1', 'actualizado': '2026-12-01', 'ultimo_contacto': '2026-12-01', 'proxima_fecha': '2026-12-08', 'proxima_accion': None},
+          'comercial.oportunidad': [{'id': 'o1', 'actualizado': '2026-12-01', 'ultimo_contacto': '2026-12-01', 'proxima_fecha': '2026-12-08', 'proxima_accion': None, 'monto': 250.5},
+                                    {'id': 'o2', 'actualizado': '2026-12-01', 'monto': 1000.0},
+                                    {'id': 'o3', 'actualizado': '2026-12-01', 'monto': 0},
                                     {'id': 'o9', 'empresa': 'Nueva', 'etapa': 'calificado', 'cuit11': '201', 'actualizado': '2026-12-01', 'ultimo_contacto': '2026-12-01', 'proxima_fecha': None, 'proxima_accion': None}]}
     def supa(sql):
         filas = dc[sql.split(' FROM ')[1].split(' WHERE')[0].strip()]
@@ -397,7 +418,10 @@ def autotest():
              ('no toca ítems ni total', q1['items'] == [1] and q1['total'] == 10),
              ('CRM más nuevo no se pisa: conflicto', ('cotizaciones', 'q2') not in cam and any(c['id'] == 'q2' and c['tipo'] == 'crm_mas_nuevo' for c in conf)),
              ('vacío en el datacenter no borra', ('cotizaciones', 'q3') not in cam),
-             ('ficha: próxima fecha y último contacto', ('oportunidades', 'o1') in cam and set(cam[('oportunidades', 'o1')]['campos']) == {'proximaFecha', 'ultimoContacto'}),
+             ('ficha: próxima fecha y último contacto', ('oportunidades', 'o1') in cam and set(cam[('oportunidades', 'o1')]['campos']) == {'proximaFecha', 'ultimoContacto', 'monto'}),
+             ('0.5: monto de la ficha del datacenter', json.load(open(cam[('oportunidades', 'o1')]['file_path']))['monto'] == 250.5),
+             ('0.5: 1000 = 1000.0 no es cambio', ('oportunidades', 'o2') not in cam),
+             ('0.5: monto 0 no pisa', ('oportunidades', 'o3') not in cam),
              ('auditor frena un cambio fuera del mapa', auditar({('cotizaciones', 'x'): {'total': 1}}, {('cotizaciones', 'x'): ({'total': 2}, {})})[0] == 'FALLA'),
              ('la guardia G02 deja pasar el lote del manifiesto', guardia),
              ('alta de ficha nueva con historial', ('oportunidades', 'o9') in cam and bool(json.load(open(cam[('oportunidades', 'o9')]['file_path']))['historial'])),
