@@ -43,7 +43,7 @@ MOTORES = {
     'desde_supabase': ('Puntaje y portada desde Supabase', 'loki/desde_supabase.py',
                        'Corre puntaje.py y portada.py sobre comercial.* (sin Turso) y publica motores.puntaje / motores.portada.', 'en GitHub'),
     'crm_desde_datacenter': ('CRM ← datacenter', 'loki/crm_desde_datacenter.py',
-                             'Copia comercial.* al CRM 5SPm (estado, vence, revisión, motivo; último contacto, próxima fecha y acción).', 'en GitHub'),
+                             'Copia comercial.* al CRM 5SPm (estado, vence, revisión, motivo; último contacto, próxima fecha, acción y monto).', 'en GitHub'),
     'seguimiento': ('Motor de Seguimiento', 'crm/seguimiento/MANIFIESTO.json',
                     'Pestaña Seguimiento del CRM (Para hoy, Postventa, Próximos, Base) y rueda de la base (10/día, ciclo 3-5-10-15). '
                     'Corre en la página; copia versionada en crm/seguimiento/js con huella por bloque.', 'en GitHub (corre en la página)'),
