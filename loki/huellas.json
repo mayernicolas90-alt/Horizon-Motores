@@ -1,5 +1,5 @@
 {
- "sellado": "2026-12-04",
+ "sellado": "2026-12-14",
  "regla": "Los scripts se mudan, no se reescriben: cada archivo tiene la misma huella (sha256, 12 caracteres) que en la tabla scripts de la base de Loki. Un cambio va de a uno, con comparación antes/después y el «hacelo» de Nicolás, y actualiza su huella en el mismo commit.",
  "scripts": {
   "loki_sql.py": {
@@ -224,6 +224,22 @@
    "version": "0.1",
    "test": [
     "--autotest"
+   ]
+  },
+  "stockfish_supa.py": {
+   "origen": "14/12: se sella la 0.2 del 04/12 sin cambios (commit 69aafe2), junto con su banco (nota in del PM)",
+   "huella": "be19a0ac7fb1",
+   "version": "0.2",
+   "test": [
+    "--autotest"
+   ]
+  },
+  "banco_stockfish_supa.py": {
+   "origen": "14/12: 0.1 banco de stockfish_supa, 39 casos con mutantes (nota in del PM, «armalo vos» de Nicolás)",
+   "huella": "c2fd633514ad",
+   "version": "0.1",
+   "test": [
+    "--ci"
    ]
   }
  }
