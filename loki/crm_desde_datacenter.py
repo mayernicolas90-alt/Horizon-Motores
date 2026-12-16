@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """crm_desde_datacenter.py 0.5 · 10/12/2026 · el CRM (artifact 5SPm) copia lo que manda el datacenter.
 
+0.6 (Nicolás 16/12 «Sí, hacelos», bitácora #422): además compara neto, IVA, total e ítems de cada cotización y los
+informa («IMPORTES …» e importes.json) sin copiarlos: siguen prohibidos, se corrigen con «hacelo» (caso NM68 11/12).
+
 0.5 (Nicolás 10/12 «Sí, agregalo»): también copia el monto de cada ficha (comercial.oportunidad.monto → monto). NM70
 Meditel subió la ficha a USD 45.164,79 en el datacenter y el CRM quedó en 32.346,79. Se compara como número (1000 = 1000.0)
 y un monto 0 o vacío en el datacenter no pisa el del CRM. Ítems, precios y totales de las cotizaciones siguen prohibidos.
@@ -35,7 +38,7 @@ Uso (python -I):
 """
 import datetime as D, glob, hashlib, importlib.util, json, os, sys
 
-VERSION = 'crm_desde_datacenter 0.5 · 2026-12-10'
+VERSION = 'crm_desde_datacenter 0.6 · 2026-12-16'
 AQUI = os.path.dirname(os.path.abspath(__file__))
 MANIFIESTO = os.path.expanduser('~/.cache/loki-publicador/manifiesto.json')
 # 0.4 (Nicolás 07/12 «Hacelo»): arranque liviano. El export del CRM queda guardado en CACHE y el sello anota cómo estaba
@@ -148,6 +151,40 @@ def comparar(crm, dc):
             nuevo['actualizado'] = str(r.get('actualizado'))
         cambios[(col, did)] = (nuevo, dif)
     return cambios, conflictos, sin_par
+
+
+def importes(crm, supa):
+    """0.6 (Nicolás 16/12 «Sí, hacelos», bitácora #422): compara neto, IVA, total e ítems de cada cotización del CRM con
+    comercial.cotizacion / cotizacion_item. NO los copia (siguen en PROHIBIDOS): los informa para corregirlos con «hacelo»
+    (caso NM68 11/12: el datacenter cambió neto/iva/total/ítems y el motor no lo vio). → [{id, numero, campos}]"""
+    num = lambda x: None if x in (None, '') else round(float(x), 2)
+    ids = [i for c, i in crm if c == 'cotizaciones']
+    if not ids:
+        return []
+    dc = {r['id']: r for r in supa('SELECT id, numero, neto, iva, total FROM comercial.cotizacion')}
+    its = {}
+    for r in supa('SELECT cotizacion_id, n, codigo, articulo, cantidad, precio, neto FROM comercial.cotizacion_item'):
+        its.setdefault(r['cotizacion_id'], []).append(r)
+    out = []
+    for did in sorted(ids):
+        r, d = dc.get(did), crm[('cotizaciones', did)]
+        if r is None:
+            continue
+        dif = {}
+        for c_dc, c_crm in (('neto', 'neto'), ('iva', 'ivaTotal'), ('total', 'total')):
+            a, b = num(d.get(c_crm)), num(r.get(c_dc))
+            if b is not None and (a is None or abs(a - b) > 0.01):
+                dif[c_crm] = [a, b]
+        di = [i for i in (d.get('items') or []) if isinstance(i, dict)]
+        de = sorted(its.get(did, []), key=lambda i: i.get('n') or 0)
+        if de:
+            clave = lambda i: (str(i.get('codigo') or ''), num(i.get('cantidad')), num(i.get('precio')), num(i.get('neto')))
+            a, b = [clave(i) for i in di], [clave(i) for i in de]
+            if a != b:
+                dif['items'] = [len(di), len(de)]
+        if dif:
+            out.append({'id': did, 'numero': d.get('numero') or r.get('numero'), 'campos': dif})
+    return out
 
 
 def iva_txt(v):
@@ -327,6 +364,10 @@ def preparar(dir_crm, salida, supa, versiones=None, manifiesto=MANIFIESTO, sello
     for c in lista:
         print(f"  {c['collection']}/{c['doc_id']}: " + ' · '.join(f'{k} {a!r}→{b!r}' for k, (a, b) in c['campos'].items()))
     mas_nuevos = [c for c in conflictos if c['tipo'] == 'crm_mas_nuevo']
+    imp = importes(crm, supa)
+    json.dump(imp, open(os.path.join(salida, 'importes.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    for c in imp:
+        print(f"  IMPORTES cotizaciones/{c['id']} ({c['numero']}): " + ' · '.join(f'{k} CRM {a} / datacenter {b}' for k, (a, b) in c['campos'].items()) + ' → no se copia: corregir con «hacelo»')
     # 0.4: sin nada que escribir se sella ya; con cambios, el sello queda pendiente hasta que verificar dé PASA
     pend = os.path.join(salida, 'sello_pendiente.json')
     if estado == 'PASA' and not lista:
@@ -338,7 +379,7 @@ def preparar(dir_crm, salida, supa, versiones=None, manifiesto=MANIFIESTO, sello
     print(f"CRM ← datacenter: {len(crm)} documentos del CRM · {len(lista) - len(nuevos)} a actualizar · {len(nuevos)} altas · "
           f"{len(mas_nuevos)} conflictos (CRM más nuevo) · "
           f"{len(conflictos) - len(mas_nuevos)} diferencias sin cambio en el datacenter (no se copian) · "
-          f"{sin_par} sin par en el datacenter · auditor {estado}" + (f" ({'; '.join(fallas)})" if fallas else '')
+          f"{sin_par} sin par en el datacenter · {len(imp)} con importes distintos (no se copian) · auditor {estado}" + (f" ({'; '.join(fallas)})" if fallas else '')
           + (f" · {len(lotes)} lote(s) en {os.path.join(salida, 'lotes.json')}" if lista else ''))
     return 0 if estado == 'PASA' else 1
 
@@ -437,6 +478,15 @@ def autotest():
              ('0.4: preparar deja el export en el caché', os.path.isfile(os.path.join(cache, 'oportunidades', 'o1.json'))),
              ('0.4: verificar PASA sella', os.path.isfile(sello) and not os.path.isfile(os.path.join(sal, 'sello_pendiente.json'))),
              ('0.4: datacenter igual → no exportar', hace_falta(supa, sello, cache, out=lambda *_: None) == 0)]
+    fake = {('cotizaciones', 'a'): {'numero': 'NMa', 'neto': 100, 'ivaTotal': 10.5, 'total': 110.5, 'items': [{'codigo': '1', 'cantidad': 1, 'precio': 100, 'neto': 100}]},
+            ('cotizaciones', 'b'): {'numero': 'NMb', 'neto': 100, 'ivaTotal': 10.5, 'total': 110.5, 'items': [{'codigo': '1', 'cantidad': 1, 'precio': 100, 'neto': 100}]}}
+    fdc = {'comercial.cotizacion': [{'id': 'a', 'neto': 100.0, 'iva': 10.5, 'total': 110.5}, {'id': 'b', 'neto': 120, 'iva': 12.6, 'total': 132.6}],
+           'comercial.cotizacion_item': [{'cotizacion_id': 'a', 'n': 0, 'codigo': '1', 'cantidad': 1, 'precio': 100, 'neto': 100},
+                                         {'cotizacion_id': 'b', 'n': 0, 'codigo': '1', 'cantidad': 1, 'precio': 120, 'neto': 120}]}
+    imp = importes(fake, lambda sql: fdc[sql.split(' FROM ')[1].strip()])
+    casos.append(('0.6: importes iguales no se informan', not any(c['id'] == 'a' for c in imp)))
+    casos.append(('0.6: neto, IVA, total e ítems distintos se informan', any(c['id'] == 'b' and set(c['campos']) == {'neto', 'ivaTotal', 'total', 'items'} for c in imp)))
+    casos.append(('0.6: preparar deja importes.json', os.path.isfile(os.path.join(sal, 'importes.json'))))
     dc['comercial.oportunidad'][0]['actualizado'] = '2026-12-09'
     casos.append(('0.4: datacenter cambió → exportar', hace_falta(supa, sello, cache, out=lambda *_: None) == 2))
     for n, v in casos:
