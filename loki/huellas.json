@@ -181,8 +181,8 @@
    ]
   },
   "espejo.py": {
-   "origen": "02/12: no escribe nunca desde Turso (pisó el datacenter el 02/12); token por SUPABASE_ACCESS_TOKEN en GitHub; origen como parámetro",
-   "huella": "352376ac5e1d",
+   "origen": "16/12: operacion.tema y tema_evento fuera de DIRECTAS (movidas a archivo.operacion_tema*, bitácora #417) · 02/12: no escribe nunca desde Turso; token por SUPABASE_ACCESS_TOKEN en GitHub",
+   "huella": "ec2e53ef829e",
    "version": "0.3.1",
    "test": [
     "--autotest"

@@ -27,7 +27,7 @@ DESTINO = {'cue_cuentas': 'clientes.cuenta', 'cue_cuit': 'clientes.cuit', 'cue_m
 # 0.2 (28/11, Nicolás: «empezá a operar de Supabase»): tablas que escribe Loki mismo (no un motor). Se publican en cada corrida
 # para que Supabase tenga el hilo y el conocimiento al día. Con clave primaria se actualiza por clave y se conservan las columnas
 # que agregó otro (por ejemplo vendedor en comercial.cotizacion). La copia del CRM (comercial.*) la hace el PM: no se toca.
-DIRECTAS = {'bitacora': 'operacion.bitacora', 'tema': 'operacion.tema', 'tema_evento': 'operacion.tema_evento',
+DIRECTAS = {'bitacora': 'operacion.bitacora',  # 16/12: tema y tema_evento a archivo.operacion_tema* (bitácora #417)
             'continuidad': 'operacion.continuidad', 'k_regla': 'conocimiento.regla', 'k_decision': 'conocimiento.decision',
             'k_preferencia': 'conocimiento.preferencia', 'k_procedimiento': 'conocimiento.procedimiento', 'k_motor': 'conocimiento.motor',
             'k_fuente': 'conocimiento.fuente', 'k_documento': 'conocimiento.documento', 'cliente_alias': 'clientes.alias'}
