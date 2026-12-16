@@ -27,8 +27,8 @@
    ]
   },
   "recompra.py": {
-   "origen": "04/12: 4.4 ventas con la regla de empresa (Horizon + SUR desde 27/11, nota fy del PM)",
-   "huella": "a58ced7f8b07",
+   "origen": "16/12: 4.4 lee finnegans.vinculo_nc (tanda 2 paso 4, nota im del PM; salida igual a la de limpieza_pm.fin_vinculo_nc)",
+   "huella": "de790933ac0f",
    "version": "4.4",
    "test": [
     "--autotest"
