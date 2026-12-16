@@ -17,7 +17,7 @@ y la salida (tablas rec_sku y rec_cliente en Turso en lugar de Excel/JSON). Calc
 
 4.3 (02/12/2026, P2 del PM, Nicolás «ok, haganlo»): corre desde el datacenter (Supabase), no desde Turso.
   · fuente: biblioteca.ventas (Finnegans R10). Facturas (FACTVENELEC, FCEVTAELEC, FACTVEN, FACT-CTAORD) menos sus notas de
-    crédito (NCVEE, NCV, FCENCVTAELEC): la NC se descuenta de su factura según limpieza_pm.fin_vinculo_nc (firme) y, si no
+    crédito (NCVEE, NCV, FCENCVTAELEC): la NC se descuenta de su factura según finnegans.vinculo_nc (firme) y, si no
     está vinculada, de la última factura anterior del mismo CUIT y producto. Fuera: anticipos y diferencias de cambio.
   · exclusiones de UNA sola fuente: clientes.cuenta trabajar=0 (junta no prospectar, otro vendedor y fichas archivadas del
     CRM y la lista D07) más las fichas de comercial.oportunidad con no_prospectar u otro_vendedor, por CUIT. La lista de
@@ -248,7 +248,7 @@ def leer_supa(E):
     q = lambda sql: E.supa(sql, solo_lectura=True)
     ventas = q("SELECT empresa, doc, fecha, cliente, cuit, producto, cantidad, marca, familia, subfamilia FROM biblioteca.ventas WHERE "
                + _regla().sql())   # solo Horizon (+ SUR desde el 27/11)
-    vinc = {(r['empresa'], r['nc_doc']): r['factura_doc'] for r in q("SELECT empresa, nc_doc, factura_doc FROM limpieza_pm.fin_vinculo_nc WHERE estado='firme'")}
+    vinc = {(r['empresa'], r['nc_doc']): r['factura_doc'] for r in q("SELECT empresa, nc_doc, factura_doc FROM finnegans.vinculo_nc WHERE estado='firme'")}
     excl = {r['c'] for r in q("SELECT cuit11 c FROM clientes.cuenta WHERE trabajar=0 AND cuit11 IS NOT NULL UNION "
                               "SELECT cuit11 FROM comercial.oportunidad WHERE (no_prospectar=1 OR otro_vendedor=1) AND cuit11 IS NOT NULL")}
     ren, sin = netear(ventas, vinc)
