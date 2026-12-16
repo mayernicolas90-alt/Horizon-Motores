@@ -279,7 +279,7 @@ def leer():
     q = lambda sql: E.supa(sql, solo_lectura=True)
     ventas = q("SELECT empresa, doc, fecha, cliente, cuit, producto, cantidad, marca, familia, subfamilia, importe_mon_principal, cotizacion_tc "
                "FROM biblioteca.ventas WHERE " + R._regla().sql())
-    vinc = {(r['empresa'], r['nc_doc']): r['factura_doc'] for r in q("SELECT empresa, nc_doc, factura_doc FROM limpieza_pm.fin_vinculo_nc WHERE estado='firme'")}
+    vinc = {(r['empresa'], r['nc_doc']): r['factura_doc'] for r in q("SELECT empresa, nc_doc, factura_doc FROM finnegans.vinculo_nc WHERE estado='firme'")}
     excl = {r['c'] for r in q("SELECT cuit11 c FROM clientes.cuenta WHERE trabajar=0 AND cuit11 IS NOT NULL UNION "
                               "SELECT cuit11 FROM comercial.oportunidad WHERE (no_prospectar=1 OR otro_vendedor=1) AND cuit11 IS NOT NULL")}
     ren, _ = R.netear(ventas, vinc)
