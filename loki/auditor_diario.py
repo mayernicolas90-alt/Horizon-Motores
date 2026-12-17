@@ -12,12 +12,15 @@ Controles:
   A3 columnas   motores.*: todas las columnas descriptas (diccionario_motores verificar)
   A4 recompra   banco P2/P3: Novi excluida · ninguna cuenta con compra en 180 días sale dormida · foto = última venta
   A5 comercial  cada cotización cuelga de una ficha que existe · el próximo NM libre es mayor que el último usado
-  A6 turso      ninguna carga con origen Turso en control.registro en los últimos 2 días (Turso es archivo; 02/12 pisó el datacenter)
+  A6 turso      ninguna carga con origen Turso en control.registro en los últimos 2 días (Turso es archivo; 02/12 pisó el datacenter);
+                no cuentan archivo.* ni las de TURSO_AUTORIZADAS (0.1.2, 17/12)
 Uso (python -I): auditor_diario.py [--escribir] · auditor_diario.py --autotest
 """
 import contextlib, datetime as D, importlib.util, io, json, os, sys
 
-VERSION = 'auditor_diario 0.1.1 · 2026-12-02'
+VERSION = 'auditor_diario 0.1.2 · 2026-12-17'
+# Cargas desde Turso que Nicolás pidió (A6 no las cuenta): id de control.registro → motivo.
+TURSO_AUTORIZADAS = {1697: 'PM 16/12: producto.ficha_resumen (48 fichas) desde el respaldo Turso nicom90, pedido de Nicolás 16/12'}
 AQUI = os.path.dirname(os.path.abspath(__file__))
 ART = D.timezone(D.timedelta(hours=-3))
 
@@ -79,8 +82,11 @@ def controles(q, hoy, E=None):
     ok5 = int(huerf) == 0 and p > max(nums or [0])
     out.append(('A5 comercial', 'PASA' if ok5 else 'FALLA', f'cotizaciones sin ficha={huerf} · último NM usado={max(nums or [0])} · próximo libre={p}'))
 
+    # 0.1.2 (17/12): no cuentan las cargas a archivo.* ni las autorizadas por Nicolás (TURSO_AUTORIZADAS, id de control.registro).
+    excl = ','.join(str(i) for i in TURSO_AUTORIZADAS)
     tur = q("SELECT count(*) n FROM control.registro WHERE cuando > now() - interval '2 days' AND detalle->>'origen' ILIKE '%turso%' "
-            "AND cuando > '2026-12-02 15:01+00'")[0]['n']
+            "AND cuando > '2026-12-02 15:01+00' AND tabla NOT LIKE 'archivo.%' "
+            f"AND id NOT IN ({excl})")[0]['n']
     out.append(('A6 turso', 'PASA' if int(tur) == 0 else 'FALLA', f'cargas con origen Turso en 2 días={tur}'))
     return out
 
@@ -109,7 +115,7 @@ def correr(escribir=False):
         E.supa("BEGIN; SET LOCAL ROLE loki; INSERT INTO control.auditoria (cuando, fecha, auditor, auditado, modulo, resultado, muestras, evidencia) "
                f"VALUES (now(), '{hoy}', 'loki', 'pm', 'respaldo diario (control.mudanza)', '{n1}', 1, {E.lit(ev1)}::json); "
                "INSERT INTO control.registro (cuando, agente, tabla, operacion, fila_id, motor, version, filas, detalle) "
-               f"VALUES (now(), 'loki', 'control.auditoria', 'carga', '{hoy}', 'auditor_diario', '0.1.1', {len(cs)}, "
+               f"VALUES (now(), 'loki', 'control.auditoria', 'carga', '{hoy}', 'auditor_diario', '0.1.2', {len(cs)}, "
                f"{E.lit(json.dumps(dict(json.loads(ev), resultado=res), ensure_ascii=False))}::jsonb); COMMIT;", solo_lectura=False)
         print('anotado: A1 en control.auditoria (auditado pm) · A1-A6 en control.registro (motor auditor_diario)')
     return 1 if res == 'FALLA' else 0
@@ -128,7 +134,8 @@ def autotest():
         "control.numeracion": [{'p': 65}],
         "control.registro": [{'n': 0}],
     }
-    q = lambda sql: next(v for k, v in falsas.items() if k in sql)
+    a6sql = []
+    q = lambda sql: (a6sql.append(sql) if 'control.registro' in sql else None) or next(v for k, v in falsas.items() if k in sql)
     global _mod
     real = _mod
     _mod = lambda n: type('M', (), {'verificar': staticmethod(lambda E=None: print('… PASA') or 0)})
@@ -149,7 +156,8 @@ def autotest():
              ('Novi no excluida = FALLA', d2['A4 recompra'] == 'FALLA'),
              ('próximo NM no mayor al último = FALLA', d2['A5 comercial'] == 'FALLA' and resultado(cs2) == 'FALLA'),
              ('número de NM', num_nm('NM064') == 64 and num_nm(None) == 0),
-             ('A6: sin cargas desde Turso = PASA', d['A6 turso'] == 'PASA')]
+             ('A6: sin cargas desde Turso = PASA', d['A6 turso'] == 'PASA'),
+             ('A6: deja afuera archivo.* y las autorizadas', all(x in a6sql[0] for x in ("NOT LIKE 'archivo.%'", 'NOT IN (1697)')))]
     for n, v in casos:
         print(('  OK    ' if v else '  FALLA ') + n)
     ok = sum(v for _, v in casos)

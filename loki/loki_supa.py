@@ -37,7 +37,7 @@ import json, re, sys
 import importlib.util, os
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-VERSION = '0.7'
+VERSION = '0.7.1'
 
 
 _ESPEJO = None
@@ -380,13 +380,13 @@ def armar_apertura(a):
     g = a.get('ganadas_sin_entregar') or {}
     if g.get('n'):
         out.append(f"GANADAS SIN ENTREGAR ({g['n']}):")
-        out += ['  ' + x for x in g.get('top', [])]
+        out += ['  ' + x for x in g.get('top') or []]
     p = a.get('portada') or {}
     if p.get('top'):
         out.append('PORTADA' + (' (no es de hoy)' if p.get('vieja') else '') + ': ' + ' · '.join(p['top']))
     s = a.get('seguimientos') or {}
     if s:
-        out.append(f"SEGUIMIENTOS de la semana ({s.get('semana', 0)}) · {s.get('atrasados', 0)} atrasados aparte: " + ' · '.join(s.get('top', [])))
+        out.append(f"SEGUIMIENTOS de la semana ({s.get('semana', 0)}) · {s.get('atrasados', 0)} atrasados aparte: " + ' · '.join(s.get('top') or []))
     c = a.get('continuidad') or {}
     if c:
         out.append(f"CONTINUIDAD {dd(c.get('fecha'))} · bitácora abierta {c.get('bitacora_abierta')}")
