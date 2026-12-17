@@ -1,4 +1,4 @@
-"""cargar_evento.py 1.0 · 30/11/2026 · carga una base de inscriptos/asistentes de un evento (CAPPI, Nplay…)
+"""cargar_evento.py 1.1 · 17/12/2026 (1.0 · 30/11) · carga una base de inscriptos/asistentes de un evento (CAPPI, Nplay…)
 a Supabase, tabla clientes.evento_asistente (dueño loki). Nicolás 30/11: «hacelo, cargá la base de cappi».
 
 Uso (python -I -X utf8):
@@ -12,7 +12,7 @@ import sys, os, json, hashlib, re, argparse, importlib.util, datetime
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sp = importlib.util.spec_from_file_location('espejo', os.path.join(AQUI, 'espejo.py'))
 E = importlib.util.module_from_spec(sp); sp.loader.exec_module(E)
-VERSION = '1.0'
+VERSION = '1.1'
 TABLA = 'clientes.evento_asistente'
 
 CAMPOS = ['codigo', 'nombre', 'apellido', 'dni', 'email', 'telefono', 'empresa', 'cargo',
@@ -21,7 +21,12 @@ ALIAS = {'codigo': 'codigo', 'nombre': 'nombre', 'apellido': 'apellido', 'dni': 
          'email': 'email', 'e@mail': 'email', 'mail': 'email', 'telefono': 'telefono', 'teléfono': 'telefono',
          'celular': 'telefono', 'empresa': 'empresa', 'cargo': 'cargo', 'localidad': 'localidad',
          'provincia': 'provincia', 'pais': 'pais', 'país': 'pais', 'categoria': 'categoria',
-         'categoría': 'categoria', 'socio': 'socio', 'sponsor': 'sponsor', 'estado': 'estado'}
+         'categoría': 'categoria', 'socio': 'socio', 'sponsor': 'sponsor', 'estado': 'estado',
+         # 1.1 (17/12, FUNDETEC Encuentro 3-12): encabezados del sistema de acreditación
+         'correo electrónico': 'email', 'correo electronico': 'email', 'teléfono de contacto': 'telefono',
+         'telefono de contacto': 'telefono', 'institución, empresa u organización': 'empresa',
+         'institucion, empresa u organizacion': 'empresa', 'apellido y nombre': 'nombre_completo'}
+# «Apellido y nombre» en una sola columna (orden mezclado): va entero a nombre, apellido queda vacío.
 
 DDL = f"""
 CREATE TABLE IF NOT EXISTS {TABLA} (
@@ -70,6 +75,8 @@ def leer(archivo):
         d = {k: txt(r[j]) if j < len(r) else None for k, j in mapa.items()}
         if not any(d.values()):
             continue
+        if 'nombre_completo' in d:
+            d['nombre'] = d.pop('nombre_completo')
         if d.get('email'):
             d['email'] = d['email'].lower()
         if d.get('telefono'):
@@ -84,8 +91,10 @@ def control(filas, mapa):
     if not filas:
         falla.append('ninguna fila')
     for k in ('nombre', 'apellido', 'empresa'):
-        if k not in mapa:
+        if k not in mapa and not (k in ('nombre', 'apellido') and 'nombre_completo' in mapa):
             falla.append(f'falta columna {k}')
+    if 'nombre_completo' in mapa:
+        av.append('nombre: «Apellido y nombre» en una columna, va entero a nombre (apellido vacío)')
     if 'email' not in mapa and 'telefono' not in mapa:
         falla.append('sin email ni teléfono')
     for k in ('codigo', 'dni', 'email'):

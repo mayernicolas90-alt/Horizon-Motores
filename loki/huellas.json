@@ -1,5 +1,5 @@
 {
- "sellado": "2026-12-14",
+ "sellado": "2026-12-17",
  "regla": "Los scripts se mudan, no se reescriben: cada archivo tiene la misma huella (sha256, 12 caracteres) que en la tabla scripts de la base de Loki. Un cambio va de a uno, con comparación antes/después y el «hacelo» de Nicolás, y actualiza su huella en el mismo commit.",
  "scripts": {
   "loki_sql.py": {
@@ -189,9 +189,9 @@
    ]
   },
   "loki_supa.py": {
-   "origen": "01/12: buzón en vivo, columnas, gasto; resellado 02/12; 07/12 apertura dice si hay que exportar el CRM; 09/12 contacto, contactar, cliente por alias/razón, reintento 502",
-   "huella": "44359be8215b",
-   "version": "0.7",
+   "origen": "01/12: buzón en vivo, columnas, gasto; resellado 02/12; 07/12 apertura dice si hay que exportar el CRM; 09/12 contacto, contactar, cliente por alias/razón, reintento 502; 17/12 apertura sin seguimientos (top null)",
+   "huella": "a7e5924b448c",
+   "version": "0.7.1",
    "test": [
     "--autotest"
    ]
@@ -205,8 +205,8 @@
    ]
   },
   "cargar_evento.py": {
-   "huella": "3c3945df393a",
-   "version": "1.0",
+   "huella": "dab1f9a41f0b",
+   "version": "1.1",
    "test": [],
    "origen": "30/11: bases de eventos (CAPPI, Nplay) a clientes.evento_asistente"
   },
