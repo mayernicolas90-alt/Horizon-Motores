@@ -205,8 +205,8 @@
    ]
   },
   "cargar_evento.py": {
-   "huella": "3c3945df393a",
-   "version": "1.0",
+   "huella": "dab1f9a41f0b",
+   "version": "1.1",
    "test": [],
    "origen": "30/11: bases de eventos (CAPPI, Nplay) a clientes.evento_asistente"
   },
